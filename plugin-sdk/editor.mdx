@@ -1,0 +1,321 @@
+---
+title: "活动编辑器与选区"
+sidebarTitle: "编辑器与选区"
+description: "了解如何声明 editor.read、editor.write、selection.read 与 ui 能力，读取活动编辑器与文本选区，并在用户确认后重读状态再安全写入。"
+keywords: ["OpenFic", "plugin-sdk", "editor.read", "editor.write", "selection.read", "EditorSnapshot", "SelectionSnapshot", "ui.confirm"]
+---
+
+OpenFic 将“当前打开的章节或笔记编辑器”与“界面中任意受支持区域的文本选中状态”分别建模为 `EditorSnapshot` 与 `SelectionSnapshot`，并由前端宿主桥统一执行能力校验与锁定保护。本页介绍相关能力名、读写与事件接口、章节与笔记编辑器的支持差异，以及在用户确认后重读状态再写入的安全实现模式。
+
+## 所需能力名与权限边界
+
+前端宿主在执行每次调用前都会检查 `plugin.json` 中声明的 `capabilities`。缺失任一所需能力时，宿主会直接抛出 `Plugin has not declared <capability>`。
+
+| 能力名 | 允许调用的接口、视图或事件 |
+| :--- | :--- |
+| `editor.read` | `OpenFic.editor.read()`（含 `editor.read` 桥接效果）、使 `OpenFic.ui.context()` 返回非空 `editor` 快照，以及订阅本地编辑器事件 `editor.open`、`editor.close`、`editor.change`、`editor.selection`。 |
+| `editor.write` | `OpenFic.editor.insert()`、`replaceSelection()`、`setContent()`、`setSelection()`、`focus()`、`save()`、`undo()`、`redo()`。 |
+| `selection.read` | `OpenFic.selection.read()`、声明 `slot: "menu.selection"` 的选区菜单动作，以及配合 `ui` 调用 `assistant.quote`。 |
+| `ui` | `OpenFic.ui.confirm()`、`toast()`、`copy()`、`context()`、`navigate()`、`download()`、`close()` 等宿主交互，以及声明式视图与 `assistant.fill` / `assistant.quote`。 |
+| `ui.overlay` | 可选。当编辑器工具栏或选区动作需要调用 `ui.openOverlay` / `ui.closeOverlay` 打开 `app.overlay` 浮层或弹窗时，必须与 `ui` 同时声明。 |
+
+下面是一个同时读取选区、向用户确认并修改活动编辑器内容时的最小能力声明：
+
+```json plugin.json
+{
+  "capabilities": [
+    "ui",
+    "editor.read",
+    "editor.write",
+    "selection.read"
+  ]
+}
+```
+
+关于能力清单与校验规则的完整说明，请参考 [插件清单](/plugin-sdk/manifest)。
+
+## 读取与控制活动编辑器
+
+### 活动编辑器快照 `EditorSnapshot`
+
+调用 `OpenFic.editor.read()`（需要 `editor.read` 能力）会返回当前打开编辑器的完整快照：
+
+```typescript EditorSnapshot 类型定义
+interface EditorSnapshot {
+  kind: "chapter" | "note";
+  id: string;
+  projectId: string;
+  title: string;
+  content: string;
+  selection: { from: number; to: number; text: string };
+  locked: boolean;
+}
+```
+
+- **没有打开编辑器时**：`OpenFic.editor.read()` 会抛出 `No editor is currently open`。如果你只是想探测当前是否有活动编辑器而不触发异常，可以先调用 `OpenFic.ui.context()`（需要 `ui` 与 `editor.read`），其返回的 `editor` 字段在无活动编辑器时为 `null`。
+- **摘要模式**：通过声明式效果 `{ method: "editor.read", params: { summary: true } }` 可以读取轻量摘要，宿主会省略完整 `content`，改为返回 `contentLength` 以及截断至 1000 字符的 `selection.text`。
+- **锁定状态 `locked`**：当章节正被 Agent 锁定，或笔记被 Agent 锁定、手动锁定时，`locked` 为 `true`。
+
+### 章节和笔记支持的操作
+
+所有写入和控制方法都要求声明 `editor.write` 能力。章节编辑器（`kind === "chapter"`）与笔记编辑器（`kind === "note"`）的受支持操作存在差异：
+
+| 方法 | 所需能力 | 章节编辑器（`chapter`） | 笔记编辑器（`note`） |
+| :--- | :--- | :--- | :--- |
+| `editor.read()` | `editor.read` | 返回 `EditorSnapshot` | 返回 `EditorSnapshot` |
+| `editor.insert(text)` | `editor.write` | 在当前光标或选区插入文本 | 将文本追加到当前已保存内容末尾 |
+| `editor.replaceSelection(text)` | `editor.write` | 替换当前选区文本 | 不支持（抛出错误） |
+| `editor.setContent(text)` | `editor.write` | 替换整篇正文 | 替换整篇正文 |
+| `editor.setSelection(from, to)` | `editor.write` | 更新选区起止位置 | 不支持（抛出错误） |
+| `editor.focus()` | `editor.write` | 聚焦编辑器 | 不支持（抛出错误） |
+| `editor.undo()` / `editor.redo()` | `editor.write` | 撤销或重做 | 不支持（抛出错误） |
+| `editor.save()` | `editor.write` | 触发保存 | 触发保存 |
+
+<Warning>
+在任何写操作执行前，宿主都会检查当前活动编辑器的 `locked` 状态。如果编辑器已被 Agent 或用户锁定，写操作会被直接拒绝并抛出错误（例如 `Editor is locked by an Agent` 或 `Note is locked`）。请始终在写入前检查 `snapshot.locked`，并对写入调用做好异常捕获。
+</Warning>
+
+### 监听活动编辑器事件
+
+声明 `editor.read` 能力后，iframe 视图可以通过 `OpenFic.on(event, listener)` 订阅本地编辑器事件（不需要额外声明 `events` 能力）：
+
+- `editor.open`：编辑器挂载时触发，载荷为 `EditorSnapshot`。
+- `editor.close`：编辑器卸载时触发，载荷为 `{ id: string }`。
+- `editor.change`：章节正文变更时触发，载荷为 `EditorSnapshot`。
+- `editor.selection`：章节或笔记的选区变化时触发，载荷为 `{ from: number; to: number; text: string }`。
+
+```javascript 订阅活动编辑器事件
+const offOpen = window.OpenFic.on("editor.open", (snapshot) => {
+  console.log("打开编辑器：", snapshot.kind, snapshot.title);
+});
+
+const offSelection = window.OpenFic.on("editor.selection", (selection) => {
+  console.log("选区变化：", selection.from, selection.to, selection.text.length);
+});
+
+window.addEventListener("beforeunload", () => {
+  offOpen();
+  offSelection();
+});
+```
+
+## 跨区域文本选区
+
+活动编辑器内的 `snapshot.selection` 只反映当前打开的章节或笔记编辑器光标范围；如果你需要响应用户在角色卡、世界书或 Agent 消息中的文本选中，则应使用 `selection.read` 能力与 `SelectionSnapshot`。
+
+### 选区快照 `SelectionSnapshot`
+
+```typescript SelectionSnapshot 类型定义
+interface SelectionSnapshot {
+  text: string;
+  source: {
+    kind: "chapter" | "note" | "character" | "world-info" | "agent-message" | "agent-input";
+    id?: string;
+    projectId?: string;
+  };
+  bounds: { x: number; y: number; width: number; height: number };
+  target?: { projectId: string; tabId: string; taskId: string | null };
+}
+```
+
+- 在 iframe 视图中，调用 `await window.OpenFic.selection.read()`（需要 `selection.read` 能力）获取宿主传入的选区快照；若当前视图未携带选区上下文则返回 `null`。
+- `source.kind` 标明文本来自哪类界面区域，共支持 6 种来源：`chapter`、`note`、`character`、`world-info`、`agent-message` 与 `agent-input`。
+- 当右侧 Agent 对话处于激活状态且与选区所属项目匹配时，`target` 字段会存在。此时声明式动作可以发出 `assistant.quote` 效果（要求同时声明 `ui` 与 `selection.read`，且 `prompt` 长度不超过 4000 字符），将选区引用到对应 Agent 对话中。
+
+### 通过 `menu.selection` 响应选区动作
+
+若希望用户在划选文本或右键选区时直接触发插件动作，可在 `plugin.json` 中声明 `slot: "menu.selection"` 的声明式动作视图。清单校验要求同时声明 `ui` 与 `selection.read` 能力，并配置 `selectionTriggers` 与 `selectionSources`：
+
+```json 选区菜单视图声明示例
+{
+  "capabilities": ["ui", "selection.read", "editor.read", "editor.write"],
+  "views": [
+    {
+      "id": "polish-selection",
+      "title": "规范引号",
+      "slot": "menu.selection",
+      "renderer": "declarative",
+      "presentation": "action",
+      "action": "editor.normalizeQuotes",
+      "icon": "Quote",
+      "selectionTriggers": ["selection", "contextmenu"],
+      "selectionSources": ["chapter"]
+    }
+  ]
+}
+```
+
+更多视图插槽、工具栏按钮与覆盖层打开方式参见 [UI 与视图](/plugin-sdk/ui)。
+
+## 安全写入模式：确认后重读状态再写
+
+`OpenFic.ui.confirm()`（以及声明式效果 `ui.confirm`）会暂停流程等待用户点击确认。在这段等待时间内，以下状态都可能已经改变：
+
+- 用户关闭了当前编辑器，或切换到了另一篇章节、笔记。
+- 用户手动编辑了正文，或移动了光标与选区范围。
+- 后台 Agent 锁定了当前文档（`locked` 变为 `true`）。
+
+如果直接拿确认前的旧快照写入，可能把文本替换到错误的文档或位置。与宿主内部 `applyEditorChange` 的防护原则一致，**在用户确认之后必须重新调用 `editor.read()` 读取最新状态，逐项核对文档标识、锁定状态与正文或选区未发生漂移，再执行写入。**
+
+<Tabs>
+  <Tab title="Iframe 插件（JavaScript）">
+    下面的示例需要插件在 `plugin.json` 中显式声明 `ui`、`editor.read` 与 `editor.write` 三个能力：
+
+    ```javascript 确认后重读状态再替换选区
+    // 所需能力（plugin.json -> capabilities）：
+    // ["ui", "editor.read", "editor.write"]
+
+    function normalizeQuotes(text) {
+      return text.replace(/"([^"\n]+)"/g, "“$1”");
+    }
+
+    async function replaceSelectedQuotesSafely() {
+      // 1. 等待宿主就绪，确认前读取快照。
+      await window.OpenFic.ready;
+      let before;
+      try {
+        before = await window.OpenFic.editor.read();
+      } catch {
+        await window.OpenFic.ui.toast("请先打开章节编辑器");
+        return;
+      }
+
+      if (before.kind !== "chapter") {
+        await window.OpenFic.ui.toast("当前操作仅支持章节编辑器");
+        return;
+      }
+
+      if (before.locked) {
+        await window.OpenFic.ui.toast("编辑器已锁定，无法修改");
+        return;
+      }
+
+      const selectedText = before.selection.text;
+      if (!selectedText.trim()) {
+        await window.OpenFic.ui.toast("请先在章节中选中要替换的文本");
+        return;
+      }
+
+      const replacement = normalizeQuotes(selectedText);
+      if (replacement === selectedText) {
+        await window.OpenFic.ui.toast("选区中没有需要替换的直引号");
+        return;
+      }
+
+      // 2. 请求用户确认（需要 ui 能力）
+      const confirmed = await window.OpenFic.ui.confirm(
+        `确认将选中的 ${selectedText.length} 个字符替换为中文引号吗？`
+      );
+      if (!confirmed) {
+        return;
+      }
+
+      // 3. 确认后重读最新编辑器状态，防止确认期间发生切换、编辑或锁定
+      let latest;
+      try {
+        latest = await window.OpenFic.editor.read();
+      } catch {
+        await window.OpenFic.ui.toast("编辑器已关闭，已取消写入");
+        return;
+      }
+
+      const isSameDocument =
+        latest.kind === before.kind && latest.id === before.id &&
+        latest.projectId === before.projectId;
+      const isUnchanged =
+        latest.content === before.content &&
+        latest.selection.from === before.selection.from &&
+        latest.selection.to === before.selection.to &&
+        latest.selection.text === before.selection.text;
+
+      if (latest.locked) {
+        await window.OpenFic.ui.toast("编辑器在确认期间被锁定，已中止写入");
+        return;
+      }
+
+      if (!isSameDocument || !isUnchanged) {
+        await window.OpenFic.ui.toast("文档或选区在确认期间已变化，请重新选中后再试");
+        return;
+      }
+
+      // 4. 所有校验通过后再写入（需要 editor.write 能力）
+      await window.OpenFic.editor.replaceSelection(replacement);
+      await window.OpenFic.ui.toast("已替换选中文本");
+    }
+    ```
+
+    将此函数绑定到 iframe 外部脚本里的按钮点击事件，再把插件装回宿主测试。不要在加载页面时自动写入。
+
+    如果需要写入后立刻保存文档，可以在 `replaceSelection` 之后追加 `await window.OpenFic.editor.save()`。若目标为笔记编辑器（`kind === "note"`），由于不支持 `replaceSelection`，应在确认后重读并校验 `latest.content === before.content`，再基于最新正文计算完整文本并调用 `OpenFic.editor.setContent(nextContent)`。
+  </Tab>
+
+</Tabs>
+
+## 用声明式菜单读取选区
+
+最小清单示例（`capabilities` 必须包含 `selection.read`，且 `selectionSources` 不可为空）：
+
+```json
+{
+  "id": "selection-quote",
+  "name": "Selection Quote",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "selection.read"],
+  "views": [
+    {
+      "id": "quote",
+      "title": "引用选区",
+      "slot": "menu.selection",
+      "renderer": "declarative",
+      "presentation": "action",
+      "action": "quote",
+      "selectionTriggers": ["selection", "contextmenu"],
+      "selectionSources": ["chapter", "note", "agent-message"]
+    }
+  ]
+}
+```
+
+在包根目录创建 main.py，把清单里的 action 命令绑定到处理函数。示例报告选区长度，不会写回正文：
+
+```python main.py
+async def preview_selection(context, params):
+    selection = params.get("context", {}).get("selection")
+    if not isinstance(selection, dict) or not selection.get("text"):
+        return {"effects": [{"method": "ui.toast", "params": {"text": "没有可用选区"}}]}
+    length = len(selection["text"])
+    return {"effects": [{"method": "ui.toast", "params": {"text": f"选中了 {length} 个字符"}}]}
+
+
+def register(host):
+    host.register_command("quote", preview_selection)
+```
+
+## 常见错误与处理建议
+
+| 宿主错误信息 | 原因 | 处理方式 |
+| :--- | :--- | :--- |
+| `Plugin has not declared editor.read` / `editor.write` / `selection.read` / `ui` | 清单中缺少对应能力名。 | 在 `plugin.json` 的 `capabilities` 中补全对应能力名。 |
+| `No editor is currently open` | 调用 `editor.*` 时界面未打开任何章节或笔记编辑器。 | 提前通过 `OpenFic.ui.context()` 检查 `editor !== null`，或捕获异常后提示用户打开文档。 |
+| `Editor is locked by an Agent` / `Note is locked` | 当前文档正被 Agent 锁定或笔记处于锁定状态。 | 写入前先检查 `snapshot.locked`，锁定期间禁止写入并提示用户。 |
+| `Note editor does not support <action>` | 在笔记编辑器中调用了仅章节支持的 `replaceSelection`、`setSelection`、`focus`、`undo` 或 `redo`。 | 按 `snapshot.kind` 分支处理，笔记仅使用 `setContent`、`insert` 与 `save`。 |
+| `No matching Agent conversation is available` | 触发 `assistant.quote` 时没有匹配当前项目的激活 Agent 对话。 | 在发送引用前先确认 `selection.target` 存在。 |
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="快速开始" icon="rocket" href="/plugin-sdk/quickstart">
+    从零创建第一个侧栏插件，运行校验与打包命令并查看侧栏结果。
+  </Card>
+  <Card title="插件清单" icon="file-json" href="/plugin-sdk/manifest">
+    查看 `capabilities` 全量列表以及视图、资源与设置项的清单契约。
+  </Card>
+  <Card title="UI 与视图" icon="layout-panel-left" href="/plugin-sdk/ui">
+    深入了解 `editor.toolbar`、`menu.selection` 与 `app.overlay` 的声明与交互方式。
+  </Card>
+  <Card title="SDK 参考" icon="book-open" href="/plugin-sdk/reference">
+    查阅 `OpenFicSDK`、`UIActionResult`、`EditorSnapshot` 与 `SelectionSnapshot` 的完整类型参考。
+  </Card>
+</Columns>

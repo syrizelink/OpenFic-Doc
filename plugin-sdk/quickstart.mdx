@@ -1,0 +1,289 @@
+---
+title: "快速开始：创建第一个 OpenFic 插件"
+sidebarTitle: "快速开始"
+description: "从零编写包含 plugin.json、panel/index.html 与 panel/app.js 的侧栏插件，运行 openfic plugin check 与 pack 验证打包并在扩展侧栏查看结果。"
+keywords: ["OpenFic", "plugin-sdk", "快速开始", "plugin.json", "openfic plugin check", "openfic plugin pack", "sidebar.extensions"]
+---
+
+OpenFic 插件以根目录的 `plugin.json` 为核心，按需声明可选的 Python 入口 `entry` 与公开静态资源 `resources`，不强制使用 `backend/` 或 `frontend/` 目录。本教程带你创建一个最小侧栏插件，依次完成清单编写、页面与脚本实现、CLI 校验打包，以及在侧栏验证运行结果。
+
+## 你将构建什么
+
+本教程构建一个名为 `writing-memo`（写作便签）的纯前端 iframe 插件。插件挂载到左侧扩展导航（`sidebar.extensions`），启动后等待宿主下发上下文，读取项目列表，并将用户输入保存在插件专属存储中。
+
+最终目录结构如下，所有文件路径都相对于根目录的 `plugin.json`：
+
+```text 目录结构
+writing-memo/
+├── plugin.json
+└── panel/
+    ├── index.html
+    └── app.js
+```
+
+<Note>
+如果你希望直接复用宿主原生组件而不编写 HTML 和浏览器脚本，可以改用 `renderer: "declarative"` 声明式视图。详情参见 [UI 与视图](/plugin-sdk/ui)。
+</Note>
+
+## 逐步创建插件
+
+准备带有 `plugin` 子命令的 OpenFic CLI（见[使用 Python 安装](/installation/python)）。在 `writing-memo/` 的父目录执行下文的校验和打包命令。
+
+<Steps>
+  <Step title="编写根目录 plugin.json">
+    在 `writing-memo/` 根目录创建 `plugin.json`。它声明插件标识、公开资源根目录、所需能力以及侧栏视图入口：
+
+    ```json plugin.json
+    {
+      "id": "writing-memo",
+      "name": "写作便签",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "在扩展侧栏为当前项目保存写作便签。",
+      "resources": [
+        "panel"
+      ],
+      "capabilities": [
+        "ui",
+        "storage",
+        "projects.read"
+      ],
+      "views": [
+        {
+          "id": "memo",
+          "title": "写作便签",
+          "slot": "sidebar.extensions",
+          "renderer": "iframe",
+          "entry": "panel/index.html"
+        }
+      ]
+    }
+    ```
+
+    关键字段说明：
+
+    - `id`：插件唯一标识，仅允许小写字母开头，由小写字母、数字和连字符组成。
+    - `api_version`：当前清单契约版本，固定为 `1`。
+    - `resources`：显式声明公开的静态文件或目录。所有 iframe 视图的 `entry` 以及页面内引用的相对资源都必须位于 `resources` 声明的根目录内。
+    - `capabilities`：按最小权限声明本插件调用的接口能力，此处使用 `ui`（调用提示弹窗）、`storage`（读写插件键值存储）与 `projects.read`（读取项目列表）。
+    - `views`：声明一个挂在 `sidebar.extensions` 的 `iframe` 视图。`slot` 省略时默认就是 `"sidebar.extensions"`，`renderer` 省略时默认就是 `"iframe"`。
+
+    完整的清单字段、设置项定义与资源规则参见 [插件清单](/plugin-sdk/manifest)。
+  </Step>
+
+  <Step title="编写视图页面 panel/index.html">
+    在 `writing-memo/panel/` 目录下创建 `index.html`。页面只需加载同目录的 `./app.js`，不要手动引入或硬编码 `sdk.js`：
+
+    ```html panel/index.html
+    <!doctype html>
+    <html lang="zh-CN">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>写作便签</title>
+        <style>
+          :root {
+            color-scheme: light dark;
+            font-family: system-ui, -apple-system, sans-serif;
+          }
+
+          body {
+            margin: 0;
+            padding: 16px;
+            line-height: 1.5;
+          }
+
+          .card {
+            max-width: 680px;
+            display: grid;
+            gap: 12px;
+          }
+
+          .meta {
+            font-size: 13px;
+            opacity: 0.8;
+            margin: 0;
+          }
+
+          textarea {
+            width: 100%;
+            min-height: 180px;
+            box-sizing: border-box;
+            padding: 10px;
+            font: inherit;
+          }
+
+          .actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+          }
+
+          button {
+            padding: 6px 14px;
+            font: inherit;
+            cursor: pointer;
+          }
+        </style>
+      </head>
+      <body>
+        <main class="card">
+          <h1>写作便签</h1>
+          <p id="context-info" class="meta">正在连接 OpenFic 宿主...</p>
+          <textarea
+            id="memo-input"
+            placeholder="在这里记录灵感、大纲提醒或待修改事项..."
+            disabled
+          ></textarea>
+          <div class="actions">
+            <button id="save-btn" type="button" disabled>保存便签</button>
+            <span id="status-text" class="meta"></span>
+          </div>
+        </main>
+        <script src="./app.js"></script>
+      </body>
+    </html>
+    ```
+
+    <Info>
+      宿主在返回 iframe 页面时，会在应用脚本之前自动注入前端 SDK 并挂载全局 `window.OpenFic`。不要硬编码 `sdk.js` 路径。若后续使用打包工具与 TypeScript，也可以从 OpenFic 仓库的 `packages/plugin-sdk` 本地安装 `@openfic/plugin-sdk` 以获取同名默认导出和完整类型定义。
+    </Info>
+  </Step>
+
+  <Step title="编写交互脚本 panel/app.js">
+    在 `writing-memo/panel/` 目录下创建 `app.js`。脚本先等待 `OpenFic.ready` 获取宿主初始化上下文，再结合项目 ID 读写插件存储，并在保存后触发宿主提示：
+
+    ```javascript panel/app.js
+    const contextInfo = document.getElementById("context-info");
+    const memoInput = document.getElementById("memo-input");
+    const saveButton = document.getElementById("save-btn");
+    const statusText = document.getElementById("status-text");
+
+    let storageKey = "memo:global";
+
+    function keyForProject(projectId) {
+      return projectId ? `memo:project:${projectId}` : "memo:global";
+    }
+
+    async function loadMemo(context) {
+      storageKey = keyForProject(context.projectId);
+
+      const projects = await window.OpenFic.data.projects();
+      const activeProject = projects.find((item) => item.id === context.projectId);
+
+      if (activeProject) {
+        contextInfo.textContent = `当前项目：${activeProject.title}（主题：${context.theme}）`;
+      } else {
+        contextInfo.textContent = `全局便签（已读取 ${projects.length} 个项目，主题：${context.theme}）`;
+      }
+
+      const saved = await window.OpenFic.storage.get(storageKey, "");
+      memoInput.value = typeof saved === "string" ? saved : "";
+      memoInput.disabled = false;
+      saveButton.disabled = false;
+      statusText.textContent = saved ? "已加载上次保存的内容" : "尚未保存内容";
+    }
+
+    async function saveMemo() {
+      saveButton.disabled = true;
+      statusText.textContent = "正在保存...";
+      try {
+        await window.OpenFic.storage.set(storageKey, memoInput.value);
+        statusText.textContent = "已保存到插件存储";
+        await window.OpenFic.ui.toast("写作便签已保存");
+      } catch (error) {
+        statusText.textContent = `保存失败：${error instanceof Error ? error.message : String(error)}`;
+      } finally {
+        saveButton.disabled = false;
+      }
+    }
+
+    async function bootstrap() {
+      try {
+        const context = await window.OpenFic.ready;
+        await loadMemo(context);
+      } catch (error) {
+        contextInfo.textContent = `初始化失败：${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+
+    saveButton.addEventListener("click", () => {
+      void saveMemo();
+    });
+
+    void bootstrap();
+    ```
+
+    `window.OpenFic.ready` 解析后的 `context` 包含 `pluginId`、`projectId`、`language`、`theme`、`settings`、`capabilities`、`slot` 与 `sdkVersion`。宿主同时会将 `data-theme` 和 `lang` 同步到 iframe 的 `<html>` 根元素上。
+  </Step>
+
+  <Step title="校验并打包插件">
+    在安装之前，先用 OpenFic CLI 对插件目录执行离线静态校验，再打包为可分发的 ZIP 归档：
+
+    ```bash 校验插件目录
+    openfic plugin check ./writing-memo
+    ```
+
+    预期输出包含插件 ID 与通过提示：
+
+    ```text 校验输出示例
+    Plugin: writing-memo
+    external lint/type-check: not-run
+    Static checks passed
+    ```
+
+    校验通过后，执行 `pack` 生成 ZIP 包（`pack` 会先运行同样的静态检查，再写入目标文件）：
+
+    ```bash 打包为 ZIP
+    openfic plugin pack ./writing-memo --output ./dist/writing-memo-1.0.0.zip
+    ```
+
+    常用 CLI 选项说明（`check` 与 `pack` 共用前四项，`--output` 仅用于 `pack`）：
+
+    | 参数或选项 | 说明 |
+    | :--- | :--- |
+    | `source` | 插件源码目录路径（`check` 也支持直接校验已生成的 `.zip` 包，`pack` 必须传入源码目录）。 |
+    | `--output <path>` | `pack` 必填参数，指定输出的 ZIP 文件路径。 |
+    | `--run-checks` | 运行插件目录内 `package.json` 的 `lint`、`type-check`（或 `typecheck`）脚本与 Ruff，不会自动安装依赖。 |
+    | `--strict` | 将诊断警告以及未执行的外部检查视为失败。 |
+    | `--json` | 以 JSON 格式输出机器可读诊断报告。 |
+    | `--ui <file>` | 附加声明式 UI JSON fixture 进行校验，可重复传入。 |
+
+    <Note>
+      本例是零构建的纯 JavaScript 插件，未提供 `package.json` 的 lint 或类型检查脚本。默认运行 `openfic plugin check` 与 `openfic plugin pack` 在没有错误诊断时通过；如果附加 `--strict`，未配置前端检查脚本的警告会使命令返回非零退出码。
+    </Note>
+  </Step>
+
+  <Step title="安装插件并查看侧栏结果">
+    在 OpenFic 中打开设置的插件管理页面，导入刚才生成的 `writing-memo-1.0.0.zip`（单个插件包体积上限为 20 MiB）并启用插件。
+
+    启用后，你会看到以下侧栏结果：
+
+    1. **侧栏导航出现新入口**：左侧扩展侧栏会自动显示标题为“写作便签”（对应 `views[0].title`）的导航项。
+    2. **路由与项目上下文联动**：点击该导航项会跳转到 `/extensions/writing-memo/memo`。如果你是从某个打开的项目中点击侧栏进入，地址会自动附带 `?projectId=<当前项目 ID>`，并同步给 `OpenFic.ready` 的 `context.projectId`。
+    3. **沙箱面板与持久存储生效**：主区域加载隔离在 `sandbox="allow-scripts"` iframe 中的 `panel/index.html`。面板上方显示当前项目名称或项目总数；输入文本并点击“保存便签”后，界面右上角弹出“写作便签已保存”的宿主提示，切换页面或重新进入侧栏后便签内容依然保留。
+  </Step>
+</Steps>
+
+## 常见问题排查
+
+- **校验报错 `Referenced HTML resource is missing or not a declared public resource`**：检查 `panel/index.html` 中 `<script>`、`<link>` 或 `<img>` 的相对路径是否真实存在，且位于 `plugin.json` 的 `resources` 声明目录内。
+- **运行时提示 `Plugin has not declared <capability>`**：代码调用了未声明的宿主或 SDK 方法。核对 `plugin.json` 中的 `capabilities` 数组是否包含对应能力名，修改后重新打包安装。
+- **启用插件后侧栏未出现入口**：确认视图的 `slot` 为 `"sidebar.extensions"`（或省略以使用默认值），且没有将其误配成仅用于工具栏或菜单按钮的 `presentation: "action"`。
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="插件清单" icon="file-json" href="/plugin-sdk/manifest">
+    了解 `plugin.json` 的全部字段、资源暴露边界、设置项与能力列表。
+  </Card>
+  <Card title="UI 与视图" icon="layout-panel-left" href="/plugin-sdk/ui">
+    学习声明式原生组件、状态栏、编辑器工具栏与应用覆盖层。
+  </Card>
+  <Card title="活动编辑器与选区" icon="text-cursor-input" href="/plugin-sdk/editor">
+    读取当前打开的章节或笔记、响应文本选区，并在确认后安全写回内容。
+  </Card>
+  <Card title="SDK 参考" icon="book-open" href="/plugin-sdk/reference">
+    查阅完整的 `OpenFicSDK` 方法签名、上下文类型、事件与效果桥接规范。
+  </Card>
+</Columns>

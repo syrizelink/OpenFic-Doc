@@ -12,32 +12,65 @@
     "dark": "/images/dark.svg"
   },
   "navigation": {
-    "pages": [
-      "index",
+    "tabs": [
       {
-        "group": "安装",
+        "tab": "用户指南",
         "pages": [
-          "installation/docker",
-          "installation/python",
-          "installation/desktop",
-          "postgre-sql"
-        ],
-        "expanded": true
-      },
-      {
-        "group": "快速入门",
-        "expanded": true,
-        "pages": [
-          "getting_started/provider",
-          "getting_started/model",
-          "getting_started/first_step"
+          "index",
+          {
+            "group": "安装",
+            "pages": [
+              "installation/docker",
+              "installation/python",
+              "installation/desktop",
+              "postgre-sql"
+            ],
+            "expanded": true
+          },
+          {
+            "group": "快速入门",
+            "expanded": true,
+            "pages": [
+              "getting_started/provider",
+              "getting_started/model",
+              "getting_started/first_step"
+            ]
+          },
+          {
+            "group": "功能",
+            "pages": [
+              "feature/skill",
+              "feature/agent"
+            ]
+          }
         ]
       },
       {
-        "group": "功能",
-        "pages": [
-          "feature/skill",
-          "feature/agent"
+        "tab": "插件 SDK",
+        "groups": [
+          {
+            "group": "入门",
+            "pages": [
+              "plugin-sdk/overview",
+              "plugin-sdk/quickstart",
+              "plugin-sdk/manifest"
+            ]
+          },
+          {
+            "group": "开发指南",
+            "pages": [
+              "plugin-sdk/ui",
+              "plugin-sdk/editor",
+              "plugin-sdk/agent",
+              "plugin-sdk/permissions"
+            ]
+          },
+          {
+            "group": "参考",
+            "pages": [
+              "plugin-sdk/reference"
+            ]
+          }
         ]
       }
     ]
