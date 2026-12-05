@@ -1,290 +1,42 @@
 ---
-title: "Plugin SDK API 速查"
-description: "OpenFic 插件前端 SDK（window.OpenFic 与 @openfic/plugin-sdk）、声明式原生 UI 协议与 Python 后端调用边界的公开 API 速查。"
+title: "API 参考"
+description: "按用途查阅接口签名、返回值和权限。"
 ---
 
-本文面向需要快速查询签名、返回值与约束的插件开发者，汇总 OpenFic 当前源码中导出的公开 SDK 命名空间与数据结构。有关权限声明、编辑器能力与 Agent 集成的完整说明，请参阅 [权限与能力声明](/plugin-sdk/permissions)、[编辑器集成](/plugin-sdk/editor) 与 [Agent 与工具调用](/plugin-sdk/agent)。
-
-## 运行时接入方式：iframe `window.OpenFic`、可选 SDK 模块与原生 UI
-
-OpenFic 插件的前端与后端目录（`backend/`、`frontend/`）均非强制；所有资源路径均相对于 `plugin.json`。根据视图形态，有三种接入方式：
-
-| 接入方式 | 适用场景 | 说明与约束 |
-| --- | --- | --- |
-| `window.OpenFic`（宿主注入） | iframe HTML / React / Vue 应用 | 宿主会在 iframe 应用脚本执行前自动注入 SDK，**无需安装 npm 包**。**禁止硬编码 `sdk.js` 路径**。 |
-| `@openfic/plugin-sdk`（可选模块包装） | 需要 TypeScript 类型与模块化导入的 iframe 应用 | 框架无关、无运行时依赖。从本地包路径（`file:.../packages/plugin-sdk`）安装或通过 `npm pack` 打包使用，按此快照从仓库安装；不要依赖 npm 上存在同名发行包。导出默认对象 `OpenFic`、具名 `OpenFic`、`getSDK()` 与完整类型定义。 |
-| 声明式原生 UI（`renderer: "declarative"`） | 不需要 iframe 页面的宿主原生界面 | 仅通过纯数据协议（`UIDocument`、`UIRenderRequest`、`UIEventRequest`、`UIActionResult`）与后端 `render`/`action` 命令交互，**不需要加载浏览器 SDK 脚本**。 |
-
-<Note>
-**Python 后端调用方式说明**：在 Python 后端处理器中，已核实的公开 SDK 调用入口是通过 `PluginContext` 的异步方法 `await context.call(method, params)` 路由到与前端一致、受能力校验的公开 SDK。其余 Python 侧编排方式、可用 `method` 清单及完整示例请以**项目指南**为准，本文不对未在指南中核实的 Python 内部调用路径作兼容性承诺。
-</Note>
-
-## 公开 API 与内部实现边界
-
-为避免插件在宿主升级时失效，开发时应严格区分**公开契约**与**宿主内部实现**：
-
-- **公开 API（当前实验性契约）**：
-  - 浏览器端 `window.OpenFic` 与 `@openfic/plugin-sdk` 导出的 `OpenFicSDK` 成员及 `getSDK()`。
-  - 导出的清单与声明式 UI 协议类型：`PluginManifest`、`PluginDevelopmentConfig`、`PluginView`、`UINode`、`UIPropsFor<C>`、`UIComponentPropsMap`、`UIDocument`、`UIRenderRequest`、`UIEventRequest`、`UIActionResult`、`UIIconName`。
-  - 声明式 `action` 返回的 `UIActionResult.effects`（通过受能力校验的宿主桥执行）。
-  - Python 端 `PluginContext.call(method, params)`。
-- **内部实现与非保证字段（请勿依赖）**：
-  - 宿主脚本加载细节（例如不要硬编码 `sdk.js` 路径）。
-  - 通用 `UIProps` 类型仅保留用于工具链；业务代码应优先使用按组件关联属性的 `UINode`、`UIPropsFor<C>` 或 `UIComponentPropsMap`。
-  - 宿主原生 UI 样式的 PostCSS 编译过程（嵌套编译、选择器约束与动画命名空间隔离）属于内部管线；插件可以设置 `UIDocument.css`，无需依赖浏览器原生 `@scope` 或 CSSOM 替换 API。
-  - Python `PluginContext` 上的 `host`、`plugin`、`runtime`、`_private_runtime`，以及 `data._session`、`data._require` 或直接导入 `app.plugins.*` 均属于宿主内部实现，不属于公开插件契约。
-  - **不保证各类型的未声明内部字段**：`Json`、`SDKCatalogue`（除文档提及的 `ui` 与 `ui.lucideIcons` 查询路径外）、`Resource<T>` 默认记录结构（`Record<string, Json>`）、`data.entities()`、`workflow.select()`、`hooks.preview()` 及 `agent.start()` / `send()` / `cancel()` 的具体返回体内部字段均不在此处作字段级保证，请以运行时 `api.catalogue()` 与对应专题文档为准。
-
-<Warning>
-**权限与能力校验原则**：SDK 方法与声明式 `effects` 均在宿主侧执行能力校验（capability-checked），运行时可用能力可通过 `api.catalogue()`（OpenAPI 目录）查询，当前已授予的能力列表位于 `Context.capabilities`。除本文明确标注源码依据的权限外，**切勿猜测能力名称**，请查阅 [权限与能力声明](/plugin-sdk/permissions) 核对准确声明项。
-</Warning>
-
----
-
-## 核心生命周期、通用调用与日志
-
-用于等待宿主就绪、获取上下文、直接调用公开方法、监听全局事件以及输出日志。
-
-| 成员 / 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `getSDK()` | `OpenFicSDK` | 模块导出函数，返回当前 SDK 实例。 |
-| `version`（只读属性） | `string` | 当前宿主注入的 SDK 版本字符串。 |
-| `ready`（只读属性） | `Promise<Context>` | 宿主初始化完成后解析为初始上下文；推荐在调用业务方法前 `await`。 |
-| `getContext()` | `Context \| undefined` | 同步读取当前上下文快照；在 `ready` 完成前可能返回 `undefined`。 |
-| `call<T = Json>(method: string, params?: Record<string, unknown>)` | `Promise<T>` | 按方法名直接调用受能力校验的公开 SDK 方法。 |
-| `on(event: string, listener: (data: Json, event: string) => void)` | `() => void` | 订阅事件并返回取消订阅函数。 |
-| `log(message: string, level?: "info" \| "warning" \| "error")` | `Promise<void>` | 向宿主写入插件日志。 |
-
-`Context` 已声明字段包括：`pluginId`、`projectId`（`string | null`）、`chapterId?`、`noteId?`、`kind?`（`"chapter" | "note"`）、`language`、`theme`（`"light" | "dark"`）、`settings`、`capabilities`（`string[]`）、`slot`、`sdkVersion`、`viewport?`、`selection?`、`menuTarget?` 与 `anchor?`。
-
----
-
-## 低层 API 与目录查询（`api`）
-
-用于发起通用请求或查询运行时 OpenAPI 目录与原生 UI 组件元数据。
-
-| 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `api.request<T = Json>(method: string, path: string, options?: RequestOptions)` | `Promise<T>` | 发送低层 API 请求。`RequestOptions` 支持 `json`、`query`、`form` 与 `files`（含 `field`、`name`、`mime?`、`base64`）。 |
-| `api.catalogue()` | `Promise<SDKCatalogue>` | 查询运行时能力目录。可通过返回结果中的 `ui` 查询声明式组件属性与能力，通过 `ui.lucideIcons` 查询已安装的 Lucide 图标名。 |
-
----
-
-## 项目数据与资源 CRUD（`data`、`resource` 及预置资源）
-
-用于读取项目概览、实体数据以及对标准业务资源执行增删改查。
-
-| 命名空间 / 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `data.projects()` | `Promise<{ id: string; title: string }[]>` | 获取项目基础列表。 |
-| `data.entities(projectId: string)` | `Promise<Json>` | 获取指定项目的实体数据；内部字段结构不在此处保证。 |
-| `resource<T = Record<string, Json>>(name: string)` | `Resource<T>` | 按名称获取通用资源操作句柄。 |
-| `projects` / `chapters` / `volumes` / `notes` / `characters` | `Resource<Record<string, Json>>` | 预置的 5 个标准资源命名空间，均实现 `Resource` 接口。 |
-
-每个 `Resource<T>` 均提供以下 5 个方法：
-
-| 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `list(projectId?: string \| null, query?: RequestOptions["query"])` | `Promise<unknown>` | 列出资源；返回结构为 `unknown`，调用方需自行校验或收窄类型。 |
-| `get(id: string)` | `Promise<T>` | 按 ID 读取单条资源记录。 |
-| `create(values: Record<string, Json>, projectId?: string)` | `Promise<T>` | 创建资源记录。 |
-| `update(id: string, values: Record<string, Json>)` | `Promise<T>` | 更新指定 ID 的资源记录。 |
-| `delete(id: string)` | `Promise<void>` | 删除指定 ID 的资源记录。 |
-
----
-
-## 存储、密钥、静态资源与文件（`storage`、`secrets`、`assets`、`files`）
-
-用于管理插件级键值存储、只写密钥、声明的静态资源与文本文件。
-
-| 命名空间 / 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `storage.get<T extends Json = Json>(key: string, fallback?: T)` | `Promise<T>` | 读取键值；缺失时可返回 `fallback`。 |
-| `storage.set<T extends Json = Json>(key: string, value: T)` | `Promise<T>` | 写入 JSON 兼容值并返回写入结果。 |
-| `storage.delete(key: string)` | `Promise<boolean>` | 删除指定键，返回是否删除成功。 |
-| `storage.keys(prefix?: string)` | `Promise<string[]>` | 列出键名，支持按前缀过滤。 |
-| `secrets.set<T extends Json = Json>(key: string, value: T)` | `Promise<T>` | 写入密钥。**重要限制**：`secrets` 类型为 `Pick<Store, "set" \| "delete" \| "keys">`，**不提供 `get` 方法**，前端无法直接读回密钥值。 |
-| `secrets.delete(key: string)` | `Promise<boolean>` | 删除指定密钥。 |
-| `secrets.keys(prefix?: string)` | `Promise<string[]>` | 列出密钥键名，支持按前缀过滤。 |
-| `assets.read(name: string)` | `Promise<{ name: string; mime: string; base64: string }>` | 读取插件在 `plugin.json` 中显式声明的公开 `resources` 静态资源（相对路径）。 |
-| `files.read(name: string)` | `Promise<string>` | 读取插件文本文件。 |
-| `files.write(name: string, text: string)` | `Promise<void>` | 写入插件文本文件。 |
-| `files.delete(name: string)` | `Promise<void>` | 删除插件文件。 |
-| `files.list(name?: string)` | `Promise<string[]>` | 列出插件文件列表。 |
-
----
-
-## 编辑器与选区（`editor`、`selection`）
-
-用于读取或修改当前打开的章节/笔记内容、操控选区与撤销栈，以及读取全局选区快照。更多场景用法见 [编辑器集成](/plugin-sdk/editor)。
-
-| 命名空间 / 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `editor.read()` | `Promise<EditorSnapshot>` | 读取当前编辑器快照（含 `kind`、`id`、`projectId`、`title`、`content`、`selection: { from, to, text }` 与 `locked`）。写入前建议检查 `locked`。 |
-| `editor.insert(text: string)` | `Promise<EditorSnapshot>` | 在光标处插入文本并返回最新快照。 |
-| `editor.replaceSelection(text: string)` | `Promise<EditorSnapshot>` | 替换当前选中文本并返回最新快照。 |
-| `editor.setContent(text: string)` | `Promise<EditorSnapshot>` | 覆写完整内容并返回最新快照。 |
-| `editor.setSelection(from: number, to: number)` | `Promise<EditorSnapshot>` | 设置选区偏移范围并返回最新快照。 |
-| `editor.focus()` | `Promise<void>` | 使编辑器获得焦点。 |
-| `editor.save()` | `Promise<void>` | 触发保存。 |
-| `editor.undo()` / `editor.redo()` | `Promise<void>` | 执行撤销或重做。 |
-| `selection.read()` | `Promise<SelectionSnapshot \| null>` | 读取当前选区快照；无选区时返回 `null`。`source.kind` 可为 `"chapter"`、`"note"`、`"character"`、`"world-info"`、`"agent-message"` 或 `"agent-input"`，并附带 `bounds` 与可选 `target`。 |
-
----
-
-## 宿主界面与浮层交互（`ui`）
-
-用于控制视图尺寸、浮层（Overlay）、页面导航、用户提示、剪贴板、文件下载与视图刷新。
-
-| 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `ui.close()` | `Promise<void>` | 关闭当前插件视图。 |
-| `ui.openOverlay(viewId: string, anchor?: { x: number; y: number; width: number; height: number })` | `Promise<void>` | 打开 `app.overlay` 对话框或弹出层（popover）。**源码明确要求**：必须同时声明 `ui` 与 `ui.overlay` 能力；popover 形态必须传入 `anchor`（工具栏与状态栏动作可直接从 `context.anchor` 获取）。 |
-| `ui.closeOverlay()` | `Promise<void>` | 关闭当前打开的浮层。 |
-| `ui.resize(height: number)` | `Promise<number>` | 调整视图高度并返回实际生效高度。 |
-| `ui.setOverlayBounds(bounds: { x: number; y: number; width: number; height: number })` | `Promise<{ x: number; y: number; width: number; height: number }>` | 更新浮层位置与尺寸并返回更新后的边界。 |
-| `ui.navigate(path: string)` | `Promise<void>` | 在宿主应用内导航到指定路径。 |
-| `ui.openExternal(url: string)` | `Promise<void>` | 打开外部链接。 |
-| `ui.toast(text: string)` | `Promise<void>` | 弹出轻量提示消息。 |
-| `ui.confirm(text: string)` | `Promise<boolean>` | 弹出确认框，返回用户是否确认。 |
-| `ui.copy(text: string)` | `Promise<void>` | 复制文本到剪贴板。 |
-| `ui.download(name: string, text: string, mime?: string)` | `Promise<void>` | 触发浏览器端文本文件下载。 |
-| `ui.context()` | `Promise<{ editor: EditorSnapshot \| null; pathname: string }>` | 查询当前宿主页面路径与编辑器快照（无编辑器时为 `null`）。 |
-| `ui.invalidate(viewId?: string)` | `Promise<void>` | 使指定视图（或当前视图）失效以触发重新渲染。 |
-
----
-
-## 模型、助手、Agent 与工作流（`models`、`assistant`、`agent`、`workflow`）
-
-用于调用模型补全、填充助手输入框、控制 Agent 会话及切换工作流提供方。Agent 工具规范与会话实践见 [Agent 与工具调用](/plugin-sdk/agent)。
-
-| 命名空间 / 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `models.complete(messages: ChatMessage[], modelId?: string, options?: { temperature?: number; max_tokens?: number; top_p?: number })` | `Promise<ChatMessage>` | 发起对话补全。`ChatMessage` 包含 `role`（`"system" \| "user" \| "assistant" \| "tool"`）、`content`（`string \| Json[]`）以及可选 `tool_call_id`、`tool_calls`。 |
-| `assistant.fill(text: string)` | `Promise<void>` | 向助手输入框填充文本。 |
-| `agent.tools()` | `Promise<{ name: string; description: string; access_level: string; inputSchema: Json }[]>` | 列出可用 Agent 工具定义及其 JSON Schema。 |
-| `agent.start(projectId: string, modelId: string, options?: Record<string, Json>)` | `Promise<Json>` | 启动 Agent 会话；返回体内部字段不在此处保证。 |
-| `agent.send(sessionId: string, message: string, options?: Record<string, Json>)` | `Promise<Json>` | 向已有会话发送消息；返回体内部字段不在此处保证。 |
-| `agent.cancel(sessionId: string)` | `Promise<Json>` | 取消指定会话；返回体内部字段不在此处保证。 |
-| `workflow.select(projectId: string, provider: string \| null)` | `Promise<Json>` | 为项目选择工作流提供方（支持传 `null`）；返回体内部字段不在此处保证。 |
-
----
-
-## 网络、事件与钩子（`http`、`events`、`hooks`）
-
-用于经宿主发起 HTTP 请求、收发事件及预览钩子结果。
-
-| 命名空间 / 方法签名 | 返回值 | 说明与限制 |
-| --- | --- | --- |
-| `http.request(method: string, url: string, options?: { headers?: Record<string, string>; json?: Json; body?: string; form?: Record<string, string> })` | `Promise<HTTPResponse>` | 发起 HTTP 请求。`HTTPResponse` 包含 `status`、`ok`、`headers`、`text`、`json` 与 `base64`。 |
-| `events.on(event: string, listener: (data: Json, event: string) => void)` | `() => void` | 与顶层 `on` 签名一致，订阅事件并返回取消订阅函数。 |
-| `events.emit(event: string, data?: Record<string, Json>)` | `Promise<void>` | 发射自定义事件。 |
-| `hooks.preview(event: string, data: Record<string, Json>)` | `Promise<Json>` | 预览指定钩子事件的执行结果；返回体内部字段不在此处保证。 |
-
----
-
-## 声明式原生 UI 与 Action Effects 限制速查
-
-使用 `renderer: "declarative"` 时，后端处理 `UIRenderRequest` 返回 `UIDocument`（单树 `tree` 或多区 `trees`，可选 `panes`、`commands`、`css`、`state`、`localActions`），处理 `UIEventRequest`（`event` 取值为 `"press" | "input" | "submit" | "select" | "change" | "command" | "close"`）时可返回 `UIActionResult`：
-
-- **组件命名优先级**：原生 UI 提供 122 个 Radix Themes 节点与 13 个项目组件；不带前缀的名称优先解析项目组件，需要消歧时请显式使用 `Radix.*` 或 `Project.*`。
-- **图标支持**：`PluginView.icon` 与树内 `Icon` / `LucideIcon` 支持 `name`、`size`、`color`、`strokeWidth`、`absoluteStrokeWidth` 及无障碍标签；可用图标名来自 `api.catalogue()` 的 `ui.lucideIcons`，类型导出为 `UIIconName`。
-- **Effects 批处理上限**：`UIActionResult` 仅可用于 action 响应。`effects` 通过受能力校验的宿主桥**顺序执行**，**每批最多 16 个 effect，最多连续执行 4 批**；设置 `next` 后，宿主会将本批结果作为下一次事件的 `value` 继续回调，单个 effect 可设置 `discardResult: true` 丢弃返回值。
-- **Effects 可调用方法集合**：支持 `editor.read` / `insert` / `replaceSelection` / `setContent` / `setSelection` / `focus` / `save` / `undo` / `redo`、`selection.read`、`ui.navigate` / `openExternal` / `toast` / `confirm` / `copy` / `download` / `invalidate` / `context` / `tools` / `close` / `openOverlay` / `closeOverlay`、`assistant.fill` / `quote`。其中 `ui.tools` 与 `assistant.quote` 仅列于 `UIActionResult.effects`，未暴露在浏览器 `OpenFicSDK` 对应命名空间中。
-
----
-
-## 可复制 TypeScript 示例
-
-以下三段示例分别演示模块导入、直接使用宿主 `window.OpenFic` 以及组合调用模型与事件订阅，均可直接复制到 TypeScript 插件工程中使用。
-
-### 示例 1：等待就绪并读取章节与持久化存储
-
-需要 `projects.read`、`chapters.read`、`storage` 和 `ui`。在安装了可选模块 `@openfic/plugin-sdk` 的 iframe 插件中，等待 `ready` 获取上下文，读取项目列表与当前章节，并将最近访问的章节 ID 写入插件 `storage`。
-
-```ts
-import OpenFic from '@openfic/plugin-sdk';
-
-const context = await OpenFic.ready;
-const projects = await OpenFic.data.projects();
-const lastChapterId = await OpenFic.storage.get<string>('lastChapterId', '');
-
-if (context.chapterId) {
-  const chapter = await OpenFic.chapters.get(context.chapterId);
-  await OpenFic.storage.set('lastChapterId', context.chapterId);
-  await OpenFic.log(
-    `已读取章节（项目总数：${projects.length}，上次记录：${lastChapterId || '无'}）`,
-    'info'
-  );
-  console.debug(chapter);
-} else {
-  await OpenFic.ui.toast('请先打开一个章节');
-}
-```
-
-### 示例 2：免安装调用 `window.OpenFic` 操作编辑器与锚定浮层
-
-用途：不安装 npm 包装模块，直接通过宿主注入的 `window.OpenFic` 检查编辑器是否锁定并替换选区；若当前无选中文本且存在锚点，则打开另行声明的 `my-popover-view`。需要 `editor.read`、`editor.write`、`ui` 和 `ui.overlay`。
-
-```ts
-const sdk = window.OpenFic;
-const context = await sdk.ready;
-async function trimSelection() {
-const snapshot = await sdk.editor.read();
-
-if (!snapshot.locked && snapshot.selection.text) {
-  const confirmed = await sdk.ui.confirm('是否清理当前选中文本的首尾空白？');
-  if (confirmed) {
-    const now = await sdk.editor.read();
-    if (now.id !== snapshot.id || now.kind !== snapshot.kind || now.locked ||
-        now.content !== snapshot.content ||
-        now.selection.from !== snapshot.selection.from ||
-        now.selection.to !== snapshot.selection.to) return;
-    await sdk.editor.replaceSelection(now.selection.text.trim());
-    await sdk.editor.focus();
-  }
-} else if (context.anchor) {
-  await sdk.ui.openOverlay('my-popover-view', context.anchor);
-}
-}
-```
-
-### 示例 3：查询能力目录、调用模型补全并管理事件订阅
-
-用途：查询运行时目录，使用明确的模型 ID 取得回复，再把纯文本填入助手输入框（不发送）。需要声明 `agent.models` 和 `ui`。调用模型会使用所选模型的配额；请把 `draftOpening` 绑到用户点击之后。
-
-```ts
-import { getSDK } from '@openfic/plugin-sdk';
-
-const sdk = getSDK();
-await sdk.ready;
-
-const catalogue = await sdk.api.catalogue();
-// 从用户已配置的模型中取得 ID，然后从你的 UI 事件中调用此函数。
-async function draftOpening(modelId: string) {
-const reply = await sdk.models.complete(
-  [{ role: 'user', content: '为一个在雨夜迷路的旅人写一句开场白。' }],
-  modelId,
-  { temperature: 0.4, max_tokens: 256 }
-);
-
-if (typeof reply.content === 'string') {
-  await sdk.assistant.fill(reply.content);
-}
-}
-
-const unsubscribe = sdk.events.on('data.changed', (data, event) => {
-  void sdk.log(`收到事件：${event}`, 'info');
-  console.debug(catalogue, data);
-});
-
-window.addEventListener("pagehide", unsubscribe, { once: true });
-```
-
----
-
-## 延伸阅读
-
-- [权限与能力声明](/plugin-sdk/permissions)：查看能力清单、最小权限声明与运行时校验规则。
-- [编辑器集成](/plugin-sdk/editor)：了解 `editor`、`selection` 与 `editor.toolbar` 的协作模式。
-- [Agent 与工具调用](/plugin-sdk/agent)：了解 `agent.tools`、`agent.start` / `send` / `cancel` 与工具扩展方式。
+按用途查找 SDK 接口。如果你想跟着示例开发插件，请从[创建第一个插件](/plugin-sdk/quickstart)开始。
+
+[插件清单字段](/plugin-sdk/manifest)
+
+## 运行时与宿主
+
+- [运行时与上下文](/plugin-sdk/api/runtime)
+- [查宿主 API 和组件目录](/plugin-sdk/api/api-client)
+- [Python 宿主接口](/plugin-sdk/api/backend-python)
+
+## 界面与编辑器
+
+- [读取或修改活动编辑器](/plugin-sdk/api/editor)
+- [读取选区](/plugin-sdk/api/selection)
+- [控制宿主界面](/plugin-sdk/api/ui)
+- [控制浮层](/plugin-sdk/api/overlays)
+- [声明式组件树](/plugin-sdk/api/declarative-ui)
+- [声明式动作效果](/plugin-sdk/api/action-effects)
+
+## 项目与插件数据
+
+- [查询项目和实体](/plugin-sdk/api/data)
+- [操作项目资源](/plugin-sdk/api/resources)
+- [读写插件存储](/plugin-sdk/api/storage)
+- [管理密钥](/plugin-sdk/api/secrets)
+- [读取包内资源](/plugin-sdk/api/assets)
+- [管理插件文件](/plugin-sdk/api/files)
+- [发送外部 HTTP 请求](/plugin-sdk/api/http)
+
+## Agent 与事件
+
+- [调用模型补全](/plugin-sdk/api/models)
+- [填充助手输入框](/plugin-sdk/api/assistant)
+- [操作 Agent 会话](/plugin-sdk/api/agent)
+- [选择工作流](/plugin-sdk/api/workflow)
+- [订阅和发送事件](/plugin-sdk/api/events)
+- [预览 Hook](/plugin-sdk/api/hooks)

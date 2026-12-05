@@ -1,0 +1,47 @@
+---
+title: "标准资源 CRUD（resource 与预置资源）"
+description: "使用 resource(name) 与预置的 projects、chapters、volumes、notes、characters 执行增删改查。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+SDK 为常见业务实体提供了统一的 `Resource<T>` 客户端，底层自动封装 `api.request` 与路径编码。
+
+## 命名空间与工厂方法
+
+| 成员 / 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `resource<T = Record<string, Json>>(name: string)` | `Resource<T>` | 按资源路径名创建通用 CRUD 句柄。 |
+| `projects` / `chapters` / `volumes` / `notes` / `characters` | `Resource<Record<string, Json>>` | 5 个预置资源实例，等价于 `resource("<name>")`。 |
+
+## `Resource<T>` 方法
+
+| 签名 | 底层请求 | 返回值 | 说明 |
+| --- | --- | --- | --- |
+| `list(projectId?: string \| null, query?: RequestOptions["query"])` | `GET /projects/{projectId}/{name}` 或 `GET /{name}` | `Promise<unknown>` | 列出资源；传入 `projectId` 时按项目过滤。 |
+| `get(id: string)` | `GET /{name}/{id}` | `Promise<T>` | 按 ID 读取单条记录。 |
+| `create(values: Record<string, Json>, projectId?: string)` | `POST /projects/{projectId}/{name}` 或 `POST /{name}` | `Promise<T>` | 创建记录。 |
+| `update(id: string, values: Record<string, Json>)` | `PATCH /{name}/{id}` | `Promise<T>` | 局部更新指定 ID 的记录。 |
+| `delete(id: string)` | `DELETE /{name}/{id}` | `Promise<void>` | 删除指定 ID 的记录。 |
+
+## 能力与易误解边界
+
+- **按资源与动作校验权限**：读写不同资源需要对应的细粒度能力（如 `projects.read`、`chapters.read`）；切勿猜测能力名，请以 [权限与能力声明](/plugin-sdk/permissions) 及 `api.catalogue().operations` 为准。
+- **`list()` 返回 `unknown`**：列表接口响应可能是数组或分页包裹对象，调用方必须自行校验或收窄类型。
+- **`projects.create()` 编码差异**：`projects.create(values)` 底层使用表单编码（`form`）提交，其余资源（`chapters`、`notes` 等）使用 `json` 提交；嵌套对象仅适用于 JSON 资源。
+- **记录字段不作契约保证**：默认泛型 `Record<string, Json>` 不保证具体字段集合长期不变，建议通过 `api.catalogue()` 核对当前后端模型。
+
+## 示例
+
+```ts
+// plugin.json capabilities: ["chapters.read"]
+const sdk = window.OpenFic;
+const ctx = await sdk.ready;
+
+if (ctx.chapterId) {
+  const chapter = await sdk.chapters.get(ctx.chapterId);
+  console.debug(chapter);
+}
+```
+
+延伸阅读：[低层 API 与目录](/plugin-sdk/api/api-client) · [项目概览与实体快照](/plugin-sdk/api/data)

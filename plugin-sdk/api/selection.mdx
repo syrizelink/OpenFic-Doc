@@ -1,0 +1,51 @@
+---
+title: "全局选区快照（selection）"
+description: "通过 selection.read 读取跨编辑器、角色卡、世界书与 Agent 面板的当前选区与几何边界。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+与仅限正文的 `editor.read()` 不同，`selection` 面向全应用范围的文本选中上下文，常与 `menu.selection` 动作及锚定浮层配合使用。
+
+## 方法签名
+
+| 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `selection.read()` | `Promise<SelectionSnapshot \| null>` | 读取当前全局选区快照；无选区时返回 `null`。 |
+
+## `SelectionSnapshot` 结构
+
+```ts
+interface SelectionSnapshot {
+  text: string;
+  source: {
+    kind: "chapter" | "note" | "character" | "world-info" | "agent-message" | "agent-input";
+    id?: string;
+    projectId?: string;
+  };
+  bounds: { x: number; y: number; width: number; height: number };
+  target?: { projectId: string; tabId: string; taskId: string | null };
+}
+```
+
+## 能力与易误解边界
+
+- **权限校验**：受宿主能力校验，具体能力项请查阅 [权限与能力声明](/plugin-sdk/permissions)。
+- **空选区返回 `null`**：未选中任何文本时返回 `null`，调用方务必判空，不要假定始终返回对象。
+- **来源不一定是编辑器**：`source.kind` 有 6 种取值（章节、笔记、角色、世界书、Agent 消息、Agent 输入框）。只有当 `source.kind` 为 `"chapter"` 或 `"note"` 且当前编辑器已打开时，才可配合 `editor.replaceSelection()` 写回。
+- **与 `menu.selection` 及浮层联动**：`bounds` 可直接作为 `anchor` 传给 [浮层控制 `ui.openOverlay()`](/plugin-sdk/api/overlays)；在 `menu.selection` 视图中，初始选区也会出现在 `Context.selection` 中，并可通过清单中的 `selectionTriggers`（`"selection" | "contextmenu"`）与 `selectionSources` 过滤触发来源。
+
+## 示例
+
+```ts
+const sdk = window.OpenFic;
+await sdk.ready;
+
+const sel = await sdk.selection.read();
+if (sel && sel.text.trim()) {
+  await sdk.log(`来自 ${sel.source.kind} 的选区：${sel.text.slice(0, 30)}`);
+  await sdk.ui.openOverlay("lookup-popover", sel.bounds);
+}
+```
+
+延伸阅读：[编辑器集成](/plugin-sdk/editor) · [浮层与视图窗口控制](/plugin-sdk/api/overlays)

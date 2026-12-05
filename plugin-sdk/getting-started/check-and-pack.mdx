@@ -1,0 +1,105 @@
+---
+title: "校验与打包发布"
+sidebarTitle: "校验与打包发布"
+description: "使用 openfic plugin check 与 pack 完成离线静态校验、声明式 UI 样例验证、打包筛选配置与 ZIP 发布。"
+keywords: ["OpenFic", "plugin-sdk", "openfic plugin check", "openfic plugin pack", "plugin.dev.json", "plugin-devtools"]
+---
+
+本页说明如何在分发或安装前，使用 OpenFic CLI 做离线静态检查、通过 `plugin.dev.json` 筛选打包文件，并生成符合宿主限制的发布 ZIP。
+
+## 前置条件
+
+- 已安装提供 `openfic` 命令的 OpenFic Python 环境（见 [Python 安装](/installation/python)）。
+- 已有待校验的插件源码目录，或已生成的 `.zip` 包。
+
+## 离线静态校验（`plugin check`）
+
+`openfic plugin check` 不会导入或执行插件 Python 代码，而是离线检查清单契约、HTML 资源引用、Python 语法与 AST、声明式组件属性、字面量 HTTP 主机以及可选的 UI fixture：
+
+```bash 校验插件目录或已有 ZIP 包
+openfic plugin check ./hello-sidebar
+openfic plugin check ./dist/hello-sidebar-0.1.0.zip
+```
+
+通过时输出插件 ID 和检查摘要：
+
+```text 预期输出
+Plugin: hello-sidebar
+external lint/type-check: not-run
+Static checks passed
+```
+
+### 结合外部代码检查与 CI 严格模式
+
+需要同时运行插件目录内 `package.json` 的 `lint` / `type-check`（或 `typecheck`）脚本与 Python Ruff 时，附加 `--run-checks`；在 CI 中推荐同时开启 `--strict` 和 `--json`：
+
+```bash 在 CI 中运行严格校验
+openfic plugin check ./my-plugin \
+  --ui ./fixtures/panel.json \
+  --run-checks \
+  --strict \
+  --json
+```
+
+<Warning>
+`--run-checks` 会执行插件目录中的 npm 脚本和 Ruff，**请仅对可信源码使用**；它不会自动安装缺失依赖。在没有配置 `package.json` 脚本的零构建 JS 插件上启用 `--strict` 时，未配置前端检查的警告会导致命令返回非零退出码。
+</Warning>
+
+常用选项说明（`check` 与 `pack` 共用前 5 项，`--output` 仅用于 `pack`）：
+
+| 选项 | 说明 |
+| :--- | :--- |
+| `source` | 源码目录路径（`check` 也可传 `.zip`；`pack` 必须是目录）。 |
+| `--output <path>` | `pack` 必填，输出 ZIP 文件路径（自动创建父目录）。 |
+| `--ui <file>` | 附加声明式 UI 文档 JSON fixture 校验，可多次传入。 |
+| `--run-checks` | 运行项目 `lint`、`type-check`/`typecheck` 与 Ruff。 |
+| `--strict` | 将任何警告（`warning`）及未运行的外部检查视为失败。 |
+| `--json` | 输出机器可读的 JSON 诊断报告。 |
+
+## 用 `plugin.dev.json` 控制打包与样例
+
+发布时不想把测试脚本、设计稿打进 ZIP，或想固定校验声明式 UI 样例，可在插件根目录新建 `plugin.dev.json`：
+
+```json plugin.dev.json
+{
+  "fixtures": [
+    { "view": "native", "file": "fixtures/native.json" }
+  ],
+  "package": {
+    "include": ["plugin.json", "README.md", "main.py", "panel/**"],
+    "exclude": ["tests/**", "fixtures/**"]
+  }
+}
+```
+
+打包器默认会忽略 `.git`、`.venv`、`venv`、`node_modules`、`__pycache__`、`.pytest_cache`、`.ruff_cache`、`.mypy_cache`、`.openfic-dev` 以及 `.pyc` / `.zip` 文件，并始终保留 `plugin.json`（禁止在 `exclude` 中排除 `plugin.json`）。
+
+<Note>
+如果声明式 UI 中写了自定义 `css`，可以在本地安装仓库内的 `@openfic/plugin-devtools`（`npm install --save-dev /path/to/OpenFic/packages/plugin-devtools`）。安装后 `openfic plugin check` 会自动调用 `openfic-plugin-ui css --json` 检查宿主会过滤的 CSS 规则，也可单独运行 `npx openfic-plugin-ui css ./styles.css --json`。
+</Note>
+
+## 打包与验收（`plugin pack`）
+
+`openfic plugin pack` 会先执行完整静态校验，通过后再写入 ZIP：
+
+```bash 打包并复检产物 ZIP
+openfic plugin pack ./my-plugin --output ./dist/my-plugin-0.1.0.zip
+openfic plugin check ./dist/my-plugin-0.1.0.zip
+```
+
+打包产物必须满足以下宿主硬性边界：
+
+- `plugin.json` 位于 ZIP 根目录，所有路径均为相对路径且无符号链接。
+- 压缩包大小 `1 B – 20 MiB`，解压后总大小不超过 `40 MiB`，条目总数不超过 `512` 个。
+- 详情页 `detail`（省略时自动匹配根目录忽略大小写的 `README.md`）必须指向包内存在的 `.md` 文件。
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="实战：写作便签插件" icon="notebook-pen" href="/plugin-sdk/getting-started/writing-memo">
+    从头构建一个带权限、项目列表和持久存储的完整插件并用 CLI 打包验证。
+  </Card>
+  <Card title="plugin.json 清单参考" icon="file-json" href="/plugin-sdk/manifest">
+    查阅全部清单字段、正则表达式、视图校验和设置项类型约束。
+  </Card>
+</Columns>

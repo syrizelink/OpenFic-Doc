@@ -1,0 +1,38 @@
+---
+title: "请求外部服务"
+description: "通过宿主从白名单中的 HTTPS 服务请求数据。"
+---
+
+通过 SDK 请求外部服务时，须满足以下条件：
+
+1. 在 `plugin.json` 的 `capabilities` 中声明 `"network"`。
+2. 在 `plugin.json` 的 `network_hosts` 中列出目标裸主机名（最多 50 个，**不能包含**协议 `https://`、端口号 `:443` 或路径 `/`）。
+
+请求默认不跟随重定向；除显式声明的本机回环开发主机外，使用 HTTPS。示例域名为占位符，请换成你确实要访问的服务。
+
+```json
+{
+  "capabilities": ["network", "secrets"],
+  "network_hosts": ["api.example.com", "oauth.example.com"]
+}
+```
+
+## 调用示例
+
+```python
+# Python 后端发起 HTTP 请求
+res = await context.http.request(
+    "GET",
+    "https://api.example.com/v1/status",
+    headers={"Accept": "application/json"},
+)
+
+```
+
+```ts
+// 前端视图发起无需读取私有密钥的公开/代理 HTTP 请求
+const res = await OpenFic.http.request("POST", "https://api.example.com/v1/ping", {
+  headers: { "Content-Type": "application/json" },
+  json: { ping: true },
+});
+```

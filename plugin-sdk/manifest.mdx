@@ -1,42 +1,11 @@
 ---
-title: 清单、目录结构与打包发布
-description: 编写符合 API v1 规范的 OpenFic 插件 plugin.json，组织开发目录，并通过 CLI 完成校验、打包与故障排查。
+title: "插件清单"
+description: "查询 plugin.json 的字段、默认值与路径规则。"
 ---
 
-在 OpenFic 插件体系中，`plugin.json` 是宿主识别、校验、挂载并隔离插件的唯一声明入口。完成[快速开始](/plugin-sdk/quickstart)后，本页按**编写清单 → 组织目录 → 本地校验 → 打包与安装 → 排错**的顺序说明完整发布流程。
+插件根目录中的 `plugin.json` 描述插件的入口、界面和能力。要创建一个最小清单，参见[创建第一个插件](/plugin-sdk/quickstart)。
 
-## 宿主与扩展的文件边界
-
-OpenFic 宿主在加载插件包时，会限制公开资源路径和 SDK 调用。Python 入口在宿主进程执行，不是安全沙箱；请只安装可信代码：
-
-- **执行入口（`entry`）**：由宿主 Python 运行时加载并调用 `register(host)`；每次激活都会创建独立的 `Registration` 注册表，卸载或停用时统一释放其命令、工具、Hook、工作流、定时器与清理回调。
-- **公开静态资源（`resources`）**：只有在 `resources` 中明确列出的文件，或位于所列目录下的文件才允许作为公开资源读取或提供给前端视图；路径穿越或越界文件会被宿主拒绝。
-- **说明文档（`detail`）**：仅允许指向包内存在的 Markdown（`.md`）文件，用于展示插件详情。
-
-## 编写 `plugin.json`
-
-最小可执行清单示例（包含 Python 后端入口与公开前端资源目录）：
-
-```json
-{
-  "id": "story-checklist",
-  "name": "写作核对清单",
-  "version": "0.1.0",
-  "api_version": 1,
-  "format": "openfic",
-  "description": "检查项目实体并维护章节写作备忘。",
-  "author": "OpenFic Dev",
-  "detail": "README.md",
-  "entry": "plugin.py",
-  "resources": ["public"],
-  "capabilities": ["agent.tools", "project.entities.read", "storage"],
-  "views": [],
-  "settings": [],
-  "network_hosts": []
-}
-```
-
-### 字段参考与校验规则
+## 字段与校验规则
 
 所有清单字段均由宿主 `Manifest` 模型（基于 Pydantic 校验）强制检查：
 
@@ -56,118 +25,9 @@ OpenFic 宿主在加载插件包时，会限制公开资源路径和 SDK 调用�
 | `resources` | `string[]` | 否 | 公开文件或目录列表，最多 50 项。前端视图文件必须被直接列出，或位于所列目录下。 |
 | `capabilities` | `string[]` | 否 | 插件所需能力列表，必须全部属于宿主支持的 `CAPABILITIES` 集合，详见[权限与安全边界](/plugin-sdk/permissions)。 |
 | `views` | `View[]` | 否 | 声明式或前端视图定义，最多 60 项，详见[界面与视图开发](/plugin-sdk/ui)。 |
-| `settings` | `Setting[]` | 否 | 插件配置项定义，最多 100 项，详见[API 参考](/plugin-sdk/reference)。 |
+| `settings` | `Setting[]` | 否 | 插件配置项定义，最多 100 项，详见[定义插件设置项](/plugin-sdk/ui/settings-fields)。 |
 | `network_hosts` | `string[]` | 否 | 允许访问的外部主机名白名单，最多 50 项；每项不能为空，且不可包含 `/` 或 `:`。 |
 
 <Note>
 **旧版清单兼容说明**：宿主为兼容早期导出包，仍接受 `backend`（作为 `entry` 别名）和 `compatibility`（读取后不再序列化输出）；若旧清单未声明 `resources` 但包含 `backend` 或以 `frontend/` 开头的视图入口，宿主会自动补齐 `resources: ["frontend"]`。新插件只有在需要 Python 或公开静态文件时才声明对应的 `entry` 与 `resources`，不要依赖旧布局。
 </Note>
-
-## 推荐开发目录结构
-
-```text
-story-checklist/
-├── plugin.json       # 插件清单（必需）
-├── README.md           # 详情文档（detail 省略时自动匹配）
-├── plugin.py           # entry 指定的 Python 入口，暴露 register(host)
-└── public/             # resources 声明的公开资源目录
-    ├── panel.html      # 视图页面或脚本资源
-    └── icon.svg        # 静态图标资源
-```
-
-组织目录时需注意两条路径约束：
-
-1. **详情文档自动解析**：若 `detail` 为 `null` 或省略，宿主会按文件名排序查找插件根目录中与 `readme.md` 大小写无关匹配的常规文件；若显式填写了 `detail`，该文件必须存在、位于插件根目录内且扩展名为 `.md`。
-2. **公开资源根目录隔离**：通过 `assets.read` 或前端视图加载资源时，宿主会校验路径合法性（禁止越界），并确保真实路径位于 `resources` 声明的根目录之下且为实际文件。
-
-## 添加一个可配置选项
-
-需要让用户调整行为时，在根 `plugin.json` 中添加 `settings`。下面是一个字段片段，合并到清单根对象：
-
-```json
-{
-  "settings": [
-    {
-      "key": "targetWords",
-      "label": "目标字数",
-      "type": "integer",
-      "default": 1200,
-      "minimum": 100,
-      "maximum": 20000
-    }
-  ]
-}
-```
-
-支持 `string`、`boolean`、`integer`、`number`、`json` 和 `select`；默认值必须符合类型。下拉项用 `options: [{ "value": "compact", "label": "紧凑" }]`，默认值应是其中的一个 `value`。普通选项在 iframe 的 `(await OpenFic.ready).settings` 中读取；密钥请用[专门的密钥接口](/plugin-sdk/permissions)，不要写入清单的默认值。
-
-需要在发布时排除测试文件或校验原生 UI 样例时，可以另建 `plugin.dev.json`，用 `package.include` / `package.exclude` 定义打包筛选规则，用 `fixtures` 指定待校验的视图 ID 与相对文件路径（每项为 `{ view, file }`）。`plugin.json` 始终随包分发。
-
-## 验证插件（`plugin check`）
-
-OpenFic CLI 提供 `plugin check` 与 `plugin pack` 子命令用于静态校验与构建发布包（CLI 具体启动命令以[快速开始](/plugin-sdk/quickstart)为准）。
-
-<Steps>
-  <Step title="基础清单与结构校验">
-    `plugin check` 同时支持插件源码目录和已打包的 ZIP 文件：
-
-    ```bash
-    openfic plugin check ./story-checklist
-    ```
-  </Step>
-  <Step title="附加声明式 UI Fixture 与代码检查">
-    如需验证额外的声明式 UI JSON fixture，或同时运行项目 lint/type-check 脚本与 Ruff：
-
-    ```bash
-    openfic plugin check ./story-checklist \
-      --ui ./fixtures/panel.json \
-      --run-checks
-    ```
-
-    `--run-checks` 仅执行已有检查工具，**不会**自动安装项目依赖。
-  </Step>
-  <Step title="在 CI 中启用严格模式与 JSON 输出">
-    使用 `--strict` 可将诊断警告和未执行的检查一并视为失败；使用 `--json` 输出机器可读诊断结果：
-
-    ```bash
-    openfic plugin check ./story-checklist --run-checks --strict --json
-    ```
-  </Step>
-</Steps>
-
-## 打包发布（`plugin pack`）
-
-验证通过后，使用 `plugin pack` 生成分发用 ZIP 包（必须通过 `--output` 指定输出路径）。ZIP 的根目录必须是 `plugin.json` 所在层；压缩包最大 20 MiB、解压内容最多 40 MiB 和 512 个文件，不要使用符号链接：
-
-```bash
-openfic plugin pack ./story-checklist --output ./dist/story-checklist-0.1.0.zip
-```
-
-`plugin pack` 同样支持 `--ui`、`--run-checks`、`--strict`、`--json` 参数，在打包前自动执行一致的诊断校验。打包完成后，建议直接对产物 ZIP 再做一次验收校验：
-
-```bash
-openfic plugin check ./dist/story-checklist-0.1.0.zip
-```
-
-## 安装与激活生命周期
-
-生成并校验 ZIP 包后，按[快速开始](/plugin-sdk/quickstart)中的宿主导入方式安装插件。宿主加载与运行插件会依次经历以下阶段：
-
-1. **解析与校验**：读取 `plugin.json`，校验所有字段、`capabilities`、`network_hosts`、`detail` 与 `resources` 路径边界。
-2. **激活注册**：启用插件时，宿主创建全新的 `Registration` 实例，加载 `entry` 模块并调用 `register(host)`，注册命令、Agent 工具、Hook、工作流工厂、定时器与销毁回调。
-3. **运行与响应**：前端视图通过 `OpenFic` SDK 桥接调用宿主能力，Python 后端通过 `PluginContext` 执行能力受控的逻辑；若涉及 Agent 工具，还需在目标 Agent 元数据中显式选中工具（详见[扩展 Agent：工具、Hook 与工作流](/plugin-sdk/agent)）。
-4. **停用与释放**：插件停用或重载时，宿主执行通过 `host.on_dispose(callback)` 注册的清理逻辑，并一次性清除该次激活注册的全部命令与扩展点。
-
-## 常见校验与加载排错
-
-| 报错信息或现象 | 常见原因 | 修复方式 |
-| :--- | :--- | :--- |
-| `Unknown capabilities: ...` | `capabilities` 中包含拼写错误或宿主不支持的能力名 | 对照[权限与安全边界](/plugin-sdk/permissions)或调用 `catalogue` 接口核对可用能力列表 |
-| `Plugin detail must be a Markdown file` | `detail` 指向的文件不是 `.md` 后缀 | 将 `detail` 改为包内 `.md` 文件路径，或删除该字段以自动匹配 `README.md` |
-| `Plugin detail must reference an existing package file` | `detail` 指向的文件不存在，或路径跳出插件目录 | 确认文件位于插件包内且路径拼写正确 |
-| `network_hosts` 校验失败 | 主机白名单中写了协议头（`https://`）、端口（`:443`）、路径（`/`）或空字符串 | 仅保留裸主机名，例如 `"api.example.com"` |
-| `Path is not a declared public resource` | 请求的静态资源不在 `manifest.resources` 声明的根目录内 | 将该文件所在目录加入 `resources` 数组 |
-| `Resource is missing or outside its declared public root` | 资源文件不存在，或通过符号链接/相对路径逃逸了声明根目录 | 检查文件是否已打包，确保真实文件位于声明的 `resources` 子树下 |
-| `--strict` 下校验失败但无明显错误 | 存在诊断警告或 `--run-checks` 中某些检查未运行 | 结合 `--json` 查看具体诊断条目，补齐环境工具或消除警告 |
-
-继续阅读：[扩展 Agent：工具、Hook 与工作流](/plugin-sdk/agent) · [界面与视图开发](/plugin-sdk/ui) · [权限与安全边界](/plugin-sdk/permissions) · [API 参考](/plugin-sdk/reference)

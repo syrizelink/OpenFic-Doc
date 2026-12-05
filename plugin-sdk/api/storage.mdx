@@ -1,0 +1,19 @@
+---
+title: "插件存储 API"
+description: "读写当前插件自己的 JSON 键值。"
+---
+
+需要 `storage`。键按插件隔离，不会自动按项目分开；如果值属于某个项目，请把项目 ID 加入键名。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `storage.get<T extends Json = Json>(key: string, fallback?: T)` | `Promise<T>` | 读取键值；缺失时可返回 `fallback`。 |
+| `storage.set<T extends Json = Json>(key: string, value: T)` | `Promise<T>` | 写入 JSON 兼容值并返回写入结果。 |
+| `storage.delete(key: string)` | `Promise<boolean>` | 删除指定键，返回是否删除成功。 |
+| `storage.keys(prefix?: string)` | `Promise<string[]>` | 列出键名，支持按前缀过滤。 |
+
+缺少键且没有传 `fallback` 时，运行时返回 `null`。如果依赖非空类型，请传入默认值。
+
+例子：[保存插件数据](/plugin-sdk/data/storage)。

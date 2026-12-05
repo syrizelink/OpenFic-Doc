@@ -1,0 +1,85 @@
+---
+title: "挂载事件 Hook"
+sidebarTitle: "挂载事件 Hook"
+description: "通过 register_hook 订阅 Agent 生命周期与提示词构建中间件，了解 priority 顺序、只读观察者与 hooks.preview 调试。"
+keywords: ["OpenFic", "plugin-sdk", "agent.hooks", "register_hook", "hooks.preview", "prompt.compose"]
+---
+
+本页说明如何在 Python 插件中注册事件 Hook，参与会话与提示词构建管线，并用 `hooks.preview` 做本地验证。
+
+## 前置条件
+
+- 在 `plugin.json` 中声明 `"agent.hooks"` 能力。
+- 若挂载 `"editor.change"`，还必须声明 `"editor.read"`；如果在回调中修改正文 `content`，还需声明 `"editor.write"`。
+
+## 注册中间件 Hook
+
+在 `register(host)` 中调用 `host.register_hook(event, handler, priority=0)`。宿主按 `priority` **升序**（数值越小越先执行）串联所有已启用插件的处理器：
+
+```python plugin.py
+async def trace_turn(context, event, next):
+    context.log(f"Hook 触发，项目={event.get('projectId')}")
+    result = await next(event)
+    return result
+
+
+async def inject_reminder(context, event, next):
+    # prompt.context 允许追加 blocks（字符串或 {"text": "..."}），宿主会转为 system 消息
+    blocks = list(event.get("blocks", []))
+    blocks.append("写作提醒：保持第三人称限制视角，不要提前剧透结局。")
+    return await next({**event, "blocks": blocks})
+
+
+def register(host):
+    host.register_hook("turn.start", trace_turn, priority=10)
+    host.register_hook("prompt.context", inject_reminder, priority=20)
+```
+
+编写处理器时需遵守以下运行时约束：
+
+- **单次调用 `next`**：每个处理器最多调用一次 `await next(event)`，重复调用会抛出 `ValueError("Middleware next() may only be called once")`。
+- **30 秒超时与防重入**：每个普通 Hook 单次执行上限 30 秒；同一插件在自身 Hook 执行栈内触发同类派发会被跳过，避免死循环。
+- **传入未支持事件名会激活失败**：宿主只接受 `EVENTS` 集合内的事件名，传错会在启用时抛出 `ValueError("Unsupported event: ...")`。
+
+## 提示词管线与常用事件
+
+在最终调用模型前，宿主按固定顺序派发 4 个提示词 Hook：
+
+1. `context.build`：接收 `{ messages, projectId, sessionId, agent }`，可审查或调整消息列表。
+2. `prompt.compose`：接收从系统消息提取的 `sections` 数组，可重排、增删段落。
+3. `prompt.section`：逐段处理 `{ name, text }`，返回修改后的 `text`。
+4. `prompt.context`：接收最终 `messages` 与 `blocks`，可将补充上下文追加到 `blocks`。
+
+其余常用事件包括会话与轮次（`session.start` / `session.end` / `turn.start` / `turn.step` / `turn.complete` / `agent.spawn`）、工具管线（`tool.call` / `tool.result` / `tool.describe`）以及编辑器与数据（`editor.change` / `data.changed`）。完整列表见 [事件与钩子 API 参考](/plugin-sdk/api/events)。
+
+## 两类特殊的只读观察者
+
+`usage.recorded` 和 `turn.settled` 属于提交后观察者（post-commit observers），行为与普通中间件不同：
+
+- 处理器返回值会被忽略，无法改变运行结果或计费统计。
+- 单个观察者超时为 **3 秒**，异常仅记录插件日志，不会中断主流程。
+- 不能通过 `hooks.preview` 模拟派发。
+
+## 调试 Hook：`hooks.preview`
+
+开启插件后，无需真的发起一次 Agent 对话，即可通过 `hooks.preview` 触发一次模拟派发来检查输出（需要 `agent.hooks` 能力）：
+
+```python 在插件命令中调试
+preview = await context.call(
+    "hooks.preview",
+    {"event": "prompt.context", "data": {"messages": [], "blocks": []}},
+)
+```
+
+前端 iframe 视图也可直接调用 `await OpenFic.hooks.preview("prompt.context", { messages: [], blocks: [] })`。
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="自定义工作流图" icon="git-branch" href="/plugin-sdk/agent/workflows">
+    需要彻底替换项目默认的 Agent 执行图时，注册自定义 Graph Provider。
+  </Card>
+  <Card title="事件与钩子 API 参考" icon="code" href="/plugin-sdk/api/events">
+    查阅全部 22 个事件名、派发签名与前后端事件收发契约。
+  </Card>
+</Columns>

@@ -1,0 +1,21 @@
+---
+title: "运行定时任务"
+description: "按固定间隔运行插件任务，并在停用时清理资源。"
+---
+
+需要定期同步或清理缓存时，声明 `"timers"` 能力并注册定时器；同时用 `on_dispose` 在插件停用或重载时释放句柄：
+
+```python plugin.py
+async def sync_tick(context, _params):
+    context.log("定时同步已触发")
+
+def cleanup():
+    # 释放内存缓存或外部连接（停用时逆序执行，每项超时 5 秒）
+    pass
+
+def register(host):
+    host.register_interval(300, sync_tick)  # 间隔必须在 5 秒到 86400 秒（24 小时）之间
+    host.on_dispose(cleanup)
+```
+
+每次定时触发都会创建独立数据库会话、在 60 秒超时内运行并自动提交；未捕获异常只会写入插件日志，不会导致宿主崩溃。

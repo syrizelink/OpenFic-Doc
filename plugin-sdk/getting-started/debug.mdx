@@ -1,0 +1,46 @@
+---
+title: "排查插件加载问题"
+description: "重载插件、查看日志并定位常见的加载错误。"
+---
+
+当插件已安装但界面没有显示，或更新失败时，可先查看插件日志。
+
+## 升级与本地重载
+
+- **通过 ZIP 升级已有插件**：在插件管理页对该插件执行「更新」。新包的 `id` 必须与已安装插件一致，且 `version`（三段语义化版本，如 `0.1.1`）必须**严格大于**当前已安装版本，否则宿主会返回 409 错误。升级失败时宿主会自动回滚到旧版本并恢复状态。
+- **就地修改后重载**：若直接在宿主插件目录下调试代码，可点击「重载」触发宿主重新校验 `plugin.json`、保留现有设置值并重新激活模块，同时刷新所有已挂载视图的 `reload_revision`。
+
+## 查看插件日志
+
+开发排查优先查看两处信息：
+
+- **宿主插件日志**：在插件管理页打开目标插件的日志面板（也可下载 `.log` 文本或清空）。所有 `OpenFic.log(...)`、`context.log(...)` 以及命令/Hook/定时器异常都会写入此处；错误文本中的 `Bearer` Token 与标记为 `secret` 的设置值会自动脱敏。
+- **浏览器开发者工具**：iframe 视图运行在独立 `sandbox="allow-scripts"` 中且带有严格 CSP（禁止直连外部网络 `connect-src 'none'`，禁止内联脚本）。脚本语法错或 DOM 报错可直接在浏览器 Console 查看。
+
+## 常见问题排查
+
+<AccordionGroup>
+  <Accordion title="导入报错：Package must contain plugin.json at the archive root">
+    压缩时把外层文件夹一起打进了 ZIP（例如 ZIP 内是 `hello-sidebar/plugin.json` 而非 `plugin.json`）。请进入插件目录内部打包，或使用 `openfic plugin pack` 自动生成正确结构。
+  </Accordion>
+
+  <Accordion title="导入或校验报错：Referenced HTML resource is missing or not a declared public resource">
+    HTML 中引用的相对 `<script>`、`<link>` 或 `<img>` 不存在，或所在目录未加入 `plugin.json` 的 `resources` 数组。检查相对路径并把静态目录补充到 `resources`。
+  </Accordion>
+
+  <Accordion title="启用插件后侧栏没有出现入口">
+    确认视图的 `slot` 为 `"sidebar.extensions"`（或省略默认值），且没有误配 `presentation: "action"`（动作按钮不能作为侧栏页面打开）。若视图是声明式渲染，还需确认 `capabilities` 中已声明 `"ui"`。
+  </Accordion>
+
+  <Accordion title="界面卡在加载中或提示视图加载失败">
+    iframe 视图加载后若 15 秒内未发出 `ready` 握手会触发超时。检查 HTML 中是否手动覆盖了 `window.OpenFic`、是否写了被 CSP 拦截的内联 `<script>`，或脚本是否存在语法错误。
+  </Accordion>
+
+  <Accordion title="运行时报错：Plugin has not declared <capability>">
+    调用了清单中未声明的权限能力。到 [声明权限与信任边界](/plugin-sdk/permissions) 查清所需能力名，补充到 `plugin.json` 的 `capabilities` 后重新打包或重载。
+  </Accordion>
+
+  <Accordion title="更新插件报错：Update version must be newer than installed version">
+    升级包的 `version` 没有递增。修改 `plugin.json` 中的三段版本号（例如 `0.1.0` 改为 `0.1.1`）后重新打包。
+  </Accordion>
+</AccordionGroup>

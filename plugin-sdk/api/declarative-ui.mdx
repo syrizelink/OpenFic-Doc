@@ -1,0 +1,50 @@
+---
+title: "声明式原生 UI 协议"
+description: "renderer: declarative 视图的请求/响应类型、组件解析优先级、局部状态与 CSS 作用域约束。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+声明式原生 UI（`PluginView.renderer: "declarative"`）直接由宿主原生渲染，无需 iframe 页面，也**不加载浏览器 SDK 脚本**。后端处理 `UIRenderRequest` 返回 `UIDocument`，处理 `UIEventRequest` 返回 `UIDocument` 或 [Action Effects](/plugin-sdk/api/action-effects)。设计指南见 [UI 视图开发](/plugin-sdk/ui)。
+
+## 协议核心类型
+
+```ts
+interface UIRenderRequest {
+  viewId: string;
+  slot: UIAction;
+  columns: number;
+  context: Partial<Context>;
+}
+
+interface UIEventRequest extends UIRenderRequest {
+  id: string;
+  event: "press" | "input" | "submit" | "select" | "change" | "command" | "close";
+  value: Json;
+}
+
+type UIDocument = (
+  | { tree: UINode }
+  | {
+      trees: { component: "View" | "AbovePrompt" | "Pane" | "Spinner"; requestId?: string; tree: UINode }[];
+      panes?: { id: string; title?: string; focus?: boolean; closeOnEscape?: boolean }[];
+      commands?: { name: string }[];
+    }
+) & {
+  css?: string;
+  state?: Record<string, { initial: Json; persist?: boolean }>;
+  localActions?: Record<`local.${string}`, UILocalOperation[]>;
+};
+```
+
+- **公开导出类型**：`PluginManifest`、`PluginDevelopmentConfig`、`PluginView`、`StatusBarContent`、`UINode`、`UIElement`、`UIPropsFor<C>`、`UIComponentPropsMap`、`UIIconName`。
+- **局部状态与无往返动作**：节点可通过 `when: { state, equals? }` 条件渲染、通过 `{ $state, $map? }` 绑定属性；`localActions` 支持 `toggle`、`cycle`、`set`（含 `fromEvent: true`），在前端即时更新，无需请求后端。
+
+## 能力与易误解边界
+
+- **组件命名优先级**：原生目录包含 **122 个 Radix Themes 节点**与 **13 个项目组件**；不带前缀时**项目组件优先**，需消歧时显式写 `Radix.*` 或 `Project.*`。单组件有效属性与能力可通过 `api.catalogue().ui` 查询。
+- **图标支持**：`PluginView.icon` 及树内 `Icon` / `LucideIcon` 支持 `name`、`size`、`color`、`strokeWidth`、`absoluteStrokeWidth` 与 `ariaLabel`；可用图标名来自 `api.catalogue().ui.lucideIcons`（类型 `UIIconName`）。
+- **类型选择**：通用 `UIProps` 仅保留给工具链；业务代码应使用按组件关联属性的 `UINode`、`UIPropsFor<C>` 或 `UIComponentPropsMap`。函数、ref 与任意 DOM 属性均不可用。
+- **CSS 作用域限制**：`UIDocument.css` 仅作用于当前视图及其 Portal；`@import`、`@font-face` 与全局注册会被忽略。宿主的 PostCSS 编译管线属内部实现，无需依赖浏览器 `@scope` 或 CSSOM 替换 API。
+
+延伸阅读：[声明式 Action Effects](/plugin-sdk/api/action-effects) · [UI 视图开发](/plugin-sdk/ui) · [清单配置](/plugin-sdk/manifest)

@@ -1,0 +1,45 @@
+---
+title: "浮层与视图窗口控制（ui 浮层方法）"
+description: "打开与关闭 app.overlay 浮层、关闭当前视图，以及调整视图高度与浮层几何边界。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+本页涵盖 `ui` 命名空间中与视图生命周期、弹窗/弹出层（`app.overlay`）及尺寸布局相关的方法。
+
+## 方法签名
+
+| 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `ui.close()` | `Promise<void>` | 关闭当前插件视图。 |
+| `ui.openOverlay(viewId: string, anchor?: Rect)` | `Promise<void>` | 打开在清单中声明的 `app.overlay` 对话框或弹出层。 |
+| `ui.closeOverlay()` | `Promise<void>` | 关闭当前打开的浮层。 |
+| `ui.resize(height: number)` | `Promise<number>` | 请求调整当前视图高度，返回宿主实际生效的高度。 |
+| `ui.setOverlayBounds(bounds: Rect)` | `Promise<Rect>` | 更新浮层位置与宽高，返回实际生效边界。 |
+
+其中 `Rect` 为 `{ x: number; y: number; width: number; height: number }`。
+
+## 能力与易误解边界
+
+- **双能力硬性要求**：调用 `ui.openOverlay()` **必须同时声明 `ui` 与 `ui.overlay`** 两个能力，缺一不可。
+- **`popover` 必须提供 `anchor`**：在 `plugin.json` 中 `slot: "app.overlay"` 支持 `presentation: "popover" | "dialog"`。以 `popover` 形态打开时**必须传入 `anchor`**（工具栏与状态栏动作可直接从 `context.anchor` 获取，选区场景可用 `selection.bounds`）；`dialog` 形态可省略 `anchor`。
+- **尺寸由宿主裁剪**：`ui.resize(height)` 与 `ui.setOverlayBounds(bounds)` 返回的是宿主按视口与最小/最大约束裁剪后的**实际值**，不要假定返回值与入参完全相等。
+- **声明式 Action Effects 差异**：`ui.close`、`ui.openOverlay`、`ui.closeOverlay` 可在声明式 [Action Effects](/plugin-sdk/api/action-effects) 中使用；`ui.resize` 与 `ui.setOverlayBounds` 仅存在于 iframe 浏览器 SDK。
+
+## 示例
+
+```ts
+// plugin.json capabilities: ["ui", "ui.overlay"]
+const sdk = window.OpenFic;
+const ctx = await sdk.ready;
+
+async function openHelperPopover() {
+  if (!ctx.anchor) {
+    await sdk.ui.toast("当前上下文缺少锚点坐标");
+    return;
+  }
+  await sdk.ui.openOverlay("my-popover-view", ctx.anchor);
+}
+```
+
+延伸阅读：[宿主界面交互与导航](/plugin-sdk/api/ui) · [UI 视图开发](/plugin-sdk/ui) · [清单配置](/plugin-sdk/manifest)

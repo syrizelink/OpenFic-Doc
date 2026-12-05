@@ -1,0 +1,42 @@
+---
+title: "添加编辑器工具栏按钮"
+description: "在章节或笔记编辑器顶部添加一个按钮。"
+---
+
+将下面的视图添加到 `plugin.json` 的 `views` 中。插件需声明 `ui` 和 `editor.read`，并提供 Python 入口。
+
+`editor.toolbar` 在章节或笔记编辑器顶部工具栏中放置图标按钮，必须使用 `renderer: "declarative"` 与 `presentation: "action"`：
+
+```json plugin.json（editor.toolbar 片段）
+{
+  "id": "word-check",
+  "title": "检查本章字数",
+  "slot": "editor.toolbar",
+  "renderer": "declarative",
+  "presentation": "action",
+  "placement": "right-end",
+  "icon": "FileCheck",
+  "action": "toolbar.check"
+}
+```
+
+- `placement` 可选 `"left-end"`、`"right-start"` 或 `"right-end"`（默认 `"right-end"`）。
+- `icon` 必须是 Lucide 图标名（详见 `api.catalogue().ui.lucideIcons`）。
+- 点击按钮时宿主将 `id` 设为视图 `id`、`event` 设为 `"press"`，并在 `context.anchor` 中提供按钮坐标。
+
+在 Python 入口中注册下面的动作。它先让宿主读取编辑器快照，再显示正文长度，不修改文档。
+
+```python main.py
+async def check_words(context, params):
+    if params["id"] == "show_count":
+        snapshot = (params.get("value") or [None])[0]
+        text = snapshot.get("content", "") if isinstance(snapshot, dict) else ""
+        return {"effects": [{"method": "ui.toast", "params": {"text": f"正文 {len(text)} 字"}}]}
+    return {"effects": [{"method": "editor.read"}], "next": "show_count"}
+
+
+def register(host):
+    host.register_command("toolbar.check", check_words)
+```
+
+打开一篇章节后点击「检查本章字数」，应看到正文的字符数。按钮也可以用来[打开浮层](/plugin-sdk/ui/overlays)。

@@ -53,22 +53,108 @@
             "pages": [
               "plugin-sdk/overview",
               "plugin-sdk/quickstart",
-              "plugin-sdk/manifest"
+              "plugin-sdk/getting-started/check-and-pack",
+              "plugin-sdk/getting-started/install-and-debug",
+              "plugin-sdk/getting-started/debug",
+              "plugin-sdk/getting-started/writing-memo"
             ]
           },
           {
-            "group": "开发指南",
+            "group": "界面与视图",
             "pages": [
               "plugin-sdk/ui",
+              "plugin-sdk/ui/declarative",
+              "plugin-sdk/ui/editor-toolbar",
+              "plugin-sdk/ui/overlays",
+              "plugin-sdk/ui/statusbar",
+              "plugin-sdk/ui/object-menu",
+              "plugin-sdk/ui/settings-view",
+              "plugin-sdk/ui/settings-fields"
+            ]
+          },
+          {
+            "group": "编辑器与选区",
+            "pages": [
               "plugin-sdk/editor",
+              "plugin-sdk/editor/edit-content",
+              "plugin-sdk/editor/selection",
+              "plugin-sdk/editor/selection-menu"
+            ]
+          },
+          {
+            "group": "Agent 与自动化",
+            "pages": [
               "plugin-sdk/agent",
-              "plugin-sdk/permissions"
+              "plugin-sdk/agent/hooks",
+              "plugin-sdk/agent/call-model",
+              "plugin-sdk/agent/commands",
+              "plugin-sdk/agent/run-session",
+              "plugin-sdk/agent/test-tool",
+              "plugin-sdk/agent/timers",
+              "plugin-sdk/agent/workflows"
+            ]
+          },
+          {
+            "group": "数据与权限",
+            "pages": [
+              "plugin-sdk/permissions",
+              "plugin-sdk/data/storage",
+              "plugin-sdk/data/files",
+              "plugin-sdk/data/secrets",
+              "plugin-sdk/data/network"
             ]
           },
           {
             "group": "参考",
             "pages": [
-              "plugin-sdk/reference"
+              "plugin-sdk/reference",
+              "plugin-sdk/manifest",
+              {
+                "group": "运行时与宿主",
+                "pages": [
+                  "plugin-sdk/api/runtime",
+                  "plugin-sdk/api/api-client",
+                  "plugin-sdk/api/backend-python"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "界面与编辑器",
+                "pages": [
+                  "plugin-sdk/api/editor",
+                  "plugin-sdk/api/selection",
+                  "plugin-sdk/api/ui",
+                  "plugin-sdk/api/overlays",
+                  "plugin-sdk/api/declarative-ui",
+                  "plugin-sdk/api/action-effects"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "项目与插件数据",
+                "pages": [
+                  "plugin-sdk/api/data",
+                  "plugin-sdk/api/resources",
+                  "plugin-sdk/api/storage",
+                  "plugin-sdk/api/files",
+                  "plugin-sdk/api/assets",
+                  "plugin-sdk/api/secrets",
+                  "plugin-sdk/api/http"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "Agent 与事件",
+                "pages": [
+                  "plugin-sdk/api/models",
+                  "plugin-sdk/api/assistant",
+                  "plugin-sdk/api/agent",
+                  "plugin-sdk/api/workflow",
+                  "plugin-sdk/api/events",
+                  "plugin-sdk/api/hooks"
+                ],
+                "expanded": false
+              }
             ]
           }
         ]

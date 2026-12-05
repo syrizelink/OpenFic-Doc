@@ -1,0 +1,87 @@
+---
+title: "自定义工作流图"
+sidebarTitle: "自定义工作流"
+description: "通过 host.register_graph 注册命名工作流提供方，并按项目绑定或恢复默认 Agent 执行图。"
+keywords: ["OpenFic", "plugin-sdk", "agent.graph", "register_graph", "workflow.select", "workflow.providers"]
+---
+
+本页说明如何在插件中注册自定义 Agent 工作流图（Graph Provider），并在指定小说项目上启用或恢复默认工作流。
+
+## 前置条件
+
+- 在 `plugin.json` 中声明 `"agent.graph"` 能力；调用 `workflow.select` 时宿主会校验目标项目读取权限，因此通常还需声明 `"projects.read"`。
+- 熟悉 LangGraph 编译后的 `StateGraph` 或具备异步 `ainvoke` 方法的可运行图对象。
+
+## 1. 注册工作流工厂
+
+在 `register(host)` 中调用 `host.register_graph(name, factory)`：
+
+- `name` 必须匹配 `^[a-z][a-z0-9-]{0,39}$`（小写字母开头，仅含小写字母、数字和连字符），且插件内不可重复。
+- `factory(context, model)` 可以是同步或异步函数，接收当前插件的 `PluginContext`（`context.runtime` 包含本次运行的 `state`）以及宿主解析好的聊天模型 `model`，**必须返回带有 `ainvoke` 方法的对象**。
+
+```python plugin.py（注册片段，需自行提供图实现）
+async def build_outline_review_graph(context, model):
+    # 返回你编译好的 LangGraph StateGraph 或其他实现 ainvoke(...) 的异步 Runnable
+    return compile_my_graph(context, model)
+
+
+def register(host):
+    host.register_graph("outline-review", build_outline_review_graph)
+```
+
+<Note>
+在自定义图节点内如果需要复用宿主的上下文裁剪与插件提示词 Hook，可以调用 `await context.agent.context_messages(messages, builtin=True)`（需额外声明 `agent.hooks`）。
+</Note>
+
+## 2. 查询提供方并按项目绑定
+
+宿主在目录中用 `"<plugin_id>/<name>"` 标识工作流提供方，绑定关系按 `projectId` 持久保存：
+
+<Tabs>
+  <Tab title="Python 后端">
+    ```python 查询与绑定工作流
+    # 1. 查询当前所有已激活插件注册的工作流提供方（需要 agent.graph）
+    providers = await context.call("workflow.providers")
+    # 示例返回：[{"id": "story-checklist/outline-review", "plugin": "写作核对清单"}]
+
+    # 2. 为指定项目启用本插件的工作流（只需传注册时的短名）
+    await context.call(
+        "workflow.select",
+        {"projectId": project_id, "provider": "outline-review"},
+    )
+
+    # 3. 恢复为宿主默认工作流
+    await context.call(
+        "workflow.select",
+        {"projectId": project_id, "provider": None},
+    )
+    ```
+  </Tab>
+  <Tab title="前端 iframe">
+    ```ts 切换项目工作流
+    await OpenFic.ready;
+
+    // 绑定当前插件注册的 outline-review 工作流
+    await OpenFic.workflow.select(projectId, "outline-review");
+
+    // 恢复默认工作流
+    await OpenFic.workflow.select(projectId, null);
+    ```
+  </Tab>
+</Tabs>
+
+## 运行期行为与边界
+
+- **跨插件隔离**：`workflow.select` 只能绑定**当前插件自己注册的** `provider`（传入未注册名称会抛出 `ValueError("Unknown graph provider")`）。
+- **生效时机**：项目发起 Agent 运行时，宿主 `selected_graph(state, config, model)` 按 `state["project_id"]` 查找绑定记录；如果对应插件已停用或未注册该提供方，宿主会回退到默认执行图。
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="主动调用模型、Agent 与定时任务" icon="play" href="/plugin-sdk/agent/run-session">
+    在插件命令或面板中直接发起模型补全、控制 Agent 会话或注册后台轮询。
+  </Card>
+  <Card title="工作流 API 参考" icon="code" href="/plugin-sdk/api/workflow">
+    查阅 `register_graph`、`workflow.select` 与 `workflow.providers` 的完整契约。
+  </Card>
+</Columns>

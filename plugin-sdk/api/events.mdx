@@ -1,0 +1,13 @@
+---
+title: "事件订阅 API"
+description: "监听宿主事件或发出插件事件。"
+---
+
+`events.on` 返回取消订阅函数，组件卸载时要调用它。发送事件需要 `events`。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `events.on(event: string, listener: (data: Json, event: string) => void)` | `() => void` | 与顶层 `on` 签名一致，订阅事件并返回取消订阅函数。 |
+| `events.emit(event: string, data?: Record<string, Json>)` | `Promise<void>` | 发射自定义事件。 |

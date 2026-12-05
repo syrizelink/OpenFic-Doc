@@ -1,0 +1,31 @@
+---
+title: "获取选中的文本"
+sidebarTitle: "跨区域文本选区"
+description: "使用 selection.read 读取编辑器和 Agent 会话中的选区。"
+keywords: ["OpenFic", "plugin-sdk", "selection.read", "SelectionSnapshot", "menu.selection", "assistant.quote"]
+---
+
+使用 `selection.read()` 获取章节、笔记、角色、世界书或 Agent 会话中选中的文本。读取选区需要声明 `selection.read`，不需要写入权限。
+
+## 选区快照与支持的 6 种来源
+
+与仅限当前打开编辑器的 `editor.read().selection` 不同，`SelectionSnapshot` 覆盖 OpenFic 界面中 6 类带选区标记的区域：
+
+```ts SelectionSnapshot 结构
+interface SelectionSnapshot {
+  text: string;
+  source: {
+    kind: "chapter" | "note" | "character" | "world-info" | "agent-message" | "agent-input";
+    id?: string;
+    projectId?: string;
+  };
+  bounds: { x: number; y: number; width: number; height: number };
+  target?: { projectId: string; tabId: string; taskId: string | null };
+}
+```
+
+- 在 iframe 视图中可调用 `await window.OpenFic.selection.read()` 获取当前视图携带的选区上下文（未携带时返回 `null`）。
+- 当右侧 Agent 侧栏处于打开状态且对话所属项目与选区项目一致时，`target` 字段才会存在。
+
+
+要在选区菜单中提供操作，请参见[添加选区菜单项](/plugin-sdk/editor/selection-menu)。

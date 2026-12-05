@@ -1,0 +1,45 @@
+---
+title: "Python 后端入口与公开契约边界"
+description: "Python 后端处理器通过 PluginContext.call 调用公开 SDK，以及必须避免依赖的宿主内部实现清单。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+本页明确 Python 后端插件的已核实公开调用入口，以及前后端通用的“公开 API vs 宿主内部实现”边界，避免插件在宿主升级时破坏兼容。
+
+## Python 后端公开入口
+
+| 成员 / 签名 | 说明 |
+| --- | --- |
+| `await context.call(method: str, params: dict \| None = None)` | **已核实的公开 SDK 入口**。路由到与前端一致、受能力校验的公开 SDK 方法。 |
+| `context.plugin_id` / `context.settings` | 当前插件 ID 与只读设置字典。 |
+| `context.require(capability: str)` | 显式断言插件已声明指定能力，缺失时抛出 `PermissionError`。 |
+| `context.emit(event: str, data: dict)` | 需 `events` 能力；自动加前缀 `plugin.<plugin_id>.<event>` 后派发。 |
+| `context.invalidate_ui(view_id: str \| None = None)` | 需 `ui` 能力；传入 `view_id` 时会校验其已声明于 `manifest.views`。 |
+| `context.log(message: str, level: str = "info")` | 记录插件日志，单条消息会被截断至 4000 字符。 |
+
+<Note>
+其余 Python 侧编排方式与完整后端示例请以 [快速开始](/plugin-sdk/quickstart) 及对应专题指南为准；本文不对未在指南中核实的 Python 内部调用路径作兼容性承诺。
+</Note>
+
+## 公开契约 vs 宿主内部实现（请勿依赖）
+
+- **公开契约（当前实验性）**：
+  - 浏览器 `window.OpenFic`、`@openfic/plugin-sdk` 导出的 `OpenFicSDK` 成员与 `getSDK()`。
+  - 清单与声明式 UI 类型（`PluginManifest`、`PluginDevelopmentConfig`、`PluginView`、`UINode`、`UIPropsFor<C>`、`UIComponentPropsMap`、`UIDocument`、`UIRenderRequest`、`UIEventRequest`、`UIActionResult`、`UIIconName`）。
+  - 声明式 `UIActionResult.effects` 与 Python `PluginContext.call(method, params)`。
+- **内部实现（禁止依赖）**：
+  - Python `PluginContext` 上的 `host`、`plugin`、`runtime`、`_private_runtime`，以及 `data._session`、`data._require`，或直接导入 `app.plugins.*`。
+  - 宿主前端脚本注入路径（禁止硬编码 `sdk.js`）与声明式 CSS 的 PostCSS 编译管线细节。
+  - 未文档化的 `Json` / `SDKCatalogue` / `Resource` 默认记录 / `data.entities()` / `workflow.select()` / `hooks.preview()` / `agent.start|send|cancel` 响应内部字段。
+
+## 示例
+
+```python
+async def handle_action(context, request):
+    projects = await context.call("data.projects", {})
+    context.log(f"已读取 {len(projects)} 个项目")
+    return {"effects": [{"method": "ui.toast", "params": {"text": f"共 {len(projects)} 个项目"}}]}
+```
+
+延伸阅读：[运行时、生命周期与上下文](/plugin-sdk/api/runtime) · [权限与能力声明](/plugin-sdk/permissions)

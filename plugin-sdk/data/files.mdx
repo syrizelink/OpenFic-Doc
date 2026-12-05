@@ -1,0 +1,17 @@
+---
+title: "管理插件文件"
+description: "在插件的数据目录中读写 UTF-8 文本。"
+---
+
+如果插件需要保存比键值更自然的文件结构，可使用 `files`。以插件的数据目录为起点使用相对路径，不能读写其他插件的数据或访问任意系统路径。
+
+在清单中声明 `files`，再运行下面的示例：
+
+```js
+const sdk = window.OpenFic;
+await sdk.ready;
+await sdk.files.write("draft.txt", "下次从这里开始。");
+console.log(await sdk.files.read("draft.txt"));
+```
+
+当你只是要读取随插件一起分发的样式或模板时，应声明 `resources`，再通过 `assets.read` 读取，不要写入包内资源。参见[插件清单](/plugin-sdk/manifest)。

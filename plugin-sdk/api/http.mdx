@@ -1,0 +1,58 @@
+---
+title: "宿主代理 HTTP 请求（http）"
+description: "通过 http.request 经由宿主发起受白名单与能力校验的外部 HTTP 请求。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+插件 iframe 处于隔离环境，发起外部网络请求应使用 `http.request`，由宿主统一执行能力校验、域名白名单检查与响应解析。
+
+## 方法签名
+
+| 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `http.request(method: string, url: string, options?: HttpOptions)` | `Promise<HTTPResponse>` | 经宿主代理发送外部 HTTP 请求。 |
+
+## 关键类型
+
+```ts
+interface HttpOptions {
+  headers?: Record<string, string>;
+  json?: Json;
+  body?: string;
+  form?: Record<string, string>;
+}
+
+interface HTTPResponse {
+  status: number;
+  ok: boolean;
+  headers: Record<string, string>;
+  text: string;
+  json: Json;
+  base64: string;
+}
+```
+
+## 能力与易误解边界
+
+- **能力与域名白名单**：外部请求受宿主能力校验，且目标主机必须在 `plugin.json` 的 `network_hosts` 中声明；准确能力名与主机配置规则见 [权限与能力声明](/plugin-sdk/permissions) 与 [清单配置](/plugin-sdk/manifest)。
+- **请求体互斥**：`json`、`body` 与 `form` 三种负载方式每次请求只应传入一种，避免编码冲突。
+- **非 2xx 状态检查**：HTTP 错误状态（如 404/500）可能正常返回 `HTTPResponse` 对象，务必检查 `res.ok` 或 `res.status`。
+- **响应解码**：`text`、`json` 与 `base64` 同时定义在返回结构中；对二进制内容读取 `base64`，对非 JSON 响应不要假定 `res.json` 有值。
+- **与 `api.request` 区分**：调用宿主自身业务接口请用 [低层 API 与目录](/plugin-sdk/api/api-client)，`http.request` 仅用于外部 HTTP(S) URL。
+
+## 示例
+
+```ts
+const sdk = window.OpenFic;
+await sdk.ready;
+
+const res = await sdk.http.request("POST", "https://api.example.com/check", {
+  headers: { Accept: "application/json" },
+  json: { text: "测试段落" },
+});
+if (!res.ok) throw new Error(`请求失败: HTTP ${res.status}`);
+console.debug(res.json);
+```
+
+延伸阅读：[清单配置](/plugin-sdk/manifest) · [权限与能力声明](/plugin-sdk/permissions)

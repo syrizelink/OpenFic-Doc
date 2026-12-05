@@ -1,0 +1,39 @@
+---
+title: "在状态栏显示信息"
+description: "从插件后端返回一个状态栏项目。"
+---
+
+把下面的视图放入 `views`，并在清单中声明 `ui` 和 `storage`。示例只展示计数，不响应点击。
+
+状态栏支持两种形态：纯展示（`presentation: "none"`）和可点击按钮（`presentation: "action"`）。两者都必须指定 `status` 命令，且**禁止在 `plugin.json` 中填写 `icon`**（图标由 `status` 命令动态返回）：
+
+```json plugin.json（statusbar 片段）
+{
+  "id": "sync-status",
+  "title": "同步状态",
+  "slot": "statusbar",
+  "presentation": "none",
+  "renderer": "declarative",
+  "status": "status.read"
+}
+```
+
+`status` 命令必须返回 `{"items": [...]}`，每项为以下三种片段之一：
+
+```python main.py（status 命令示例）
+async def read_status(context, params):
+    count = await context.storage.get("count", 0)
+    return {
+        "items": [
+            {"type": "icon", "name": "Activity"},
+            {"type": "text", "text": f"已记录 {count} 条"},
+            # 也支持包内声明在 resources 中的图片：{"type": "asset", "path": "assets/dot.svg"}
+        ]
+    }
+
+
+def register(host):
+    host.register_command("status.read", read_status)
+```
+
+状态数据变更后，调用 `context.invalidate_ui("sync-status")`（或 `context.invalidate_ui()`）即可触发状态栏刷新。

@@ -1,0 +1,16 @@
+---
+title: "注册自定义命令"
+description: "从 iframe 调用插件的 Python 处理器。"
+---
+
+如果面板需要执行 Python 代码，可在插件入口中注册一个命令。下面的命令返回 iframe 传入的文本：
+
+```python plugin.py
+async def ping(context, params):
+    return {"ok": True, "echo": params.get("text", "")}
+
+def register(host):
+    host.register_command("demo.ping", ping)
+```
+
+在 iframe 中通过 `await OpenFic.call("demo.ping", { text: "hello" })` 调用。命令名须匹配 `^[a-z][a-z0-9_.-]{0,79}$`，不得与 `sdk.` 冲突；单次执行超时 `120` 秒，响应 JSON 上限 `4 MiB`。

@@ -1,0 +1,39 @@
+---
+title: "项目概览与实体快照（data）"
+description: "通过 data.projects 与 data.entities 只读获取项目列表与单项目下的实体摘要。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+`data` 提供轻量的只读数据外观（DTO），适合侧边栏索引、选择器填充与跨实体总览，避免为拉取目录树而多次调用单资源接口。
+
+## 方法签名
+
+| 签名 | 所需能力 | 返回值 | 说明 |
+| --- | --- | --- | --- |
+| `data.projects()` | `projects.read` | `Promise<{ id: string; title: string }[]>` | 获取所有项目的基础列表（按标题与 ID 排序）。 |
+| `data.entities(projectId: string)` | `project.entities.read` | `Promise<Json>` | 获取指定项目的只读实体快照。 |
+
+## 能力与易误解边界
+
+- **精确能力区分**：`data.projects()` 需要 `projects.read`，而 `data.entities(projectId)` 需要单独声明 `project.entities.read`（两者不可互代），未声明时会抛出权限错误。
+- **不存在的项目会抛错**：向 `data.entities` 传入无效或已删除的 `projectId` 会失败，不会静默返回空对象。
+- **返回结构边界**：`data.entities()` 返回 `Json`，包含项目摘要及章节、卷、角色、笔记、世界书条目等只读视图，但**不在此处作字段级稳定性保证**；读取具体字段前应做运行时判空与类型守卫，且该方法不包含章节正文内容（读取正文请用 [标准资源 CRUD](/plugin-sdk/api/resources) 或 [编辑器](/plugin-sdk/api/editor)）。
+- **只读性质**：`data` 仅提供查询；创建、修改或删除实体请使用 [标准资源 CRUD](/plugin-sdk/api/resources)。
+
+## 示例
+
+```ts
+// plugin.json capabilities: ["projects.read", "project.entities.read"]
+const sdk = window.OpenFic;
+const ctx = await sdk.ready;
+
+const projects = await sdk.data.projects();
+const targetId = ctx.projectId ?? projects[0]?.id;
+if (targetId) {
+  const snapshot = await sdk.data.entities(targetId);
+  console.debug("项目总数:", projects.length, snapshot);
+}
+```
+
+延伸阅读：[权限与能力声明](/plugin-sdk/permissions) · [标准资源 CRUD](/plugin-sdk/api/resources)

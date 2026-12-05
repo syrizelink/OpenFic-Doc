@@ -1,315 +1,94 @@
 ---
-title: 构建插件界面（UI）
-description: 从 iframe 过渡到宿主原生声明式 UI，掌握 OpenFic 的视图渲染、插槽校验、动作效果与浮层机制。
+title: "界面概览与 iframe 视图"
+sidebarTitle: "界面概览与 iframe"
+description: "按场景在 iframe 与声明式原生 UI 之间做选择，掌握宿主插槽分工以及 iframe 视图的脚本注入、沙箱与尺寸控制。"
+keywords: ["OpenFic", "plugin-sdk", "UI", "iframe", "window.OpenFic", "@openfic/plugin-sdk", "sandbox"]
 ---
 
-## 待完成任务：给插件加上控制面板、状态栏与浮层
+本页帮你选定插件界面的渲染方式，并讲清开发 `iframe` 视图时的脚本注入、安全沙箱、TypeScript 接入与高度调整规则。
 
-假设你正在编写一个 OpenFic 插件，需要在界面里完成三件事：
+## 前置条件
 
-1. 在侧边栏提供一个包含计数器、文本输入、下拉选择与开关的控制面板；
-2. 在底部状态栏实时显示当前计数；
-3. 在编辑器工具栏放一个动作按钮，点击后弹出浮层供用户操作。
+如果你还没跑通第一个侧栏页面，请先完成 [创建首个最小插件](/plugin-sdk/quickstart)。
 
-在 OpenFic 中，界面并非由插件直接挂载到应用 DOM，而是按**宿主（Host）**与**插件（Plugin）**分层协作：
+## 在两种渲染器之间做选择
 
-- **插件侧**：在 `plugin.json` 中声明 `views`，在 Python 入口（如 `main.py`）通过 `register(host)` 注册渲染、动作或状态命令，并管理持久化状态（如 `context.storage`）。
-- **宿主侧**：校验 `plugin.json` 中的视图声明，决定视图挂载到哪个插槽（`slot`），把声明式组件树渲染为原生控件（或托管 `iframe` 页面），在用户交互时向插件发送事件，并按权限校验结果顺序执行插件返回的效果（`effects`）。
+OpenFic 在同一份 `plugin.json` 中支持两种视图渲染器（省略 `renderer` 时默认为 `"iframe"`），你可以在同一个插件里混用：
 
-开始前建议先阅读 [快速开始](/plugin-sdk/quickstart) 了解插件目录结构，并在涉及权限声明时参考 [权限](/plugin-sdk/permissions)。
+- **iframe 视图（`renderer: "iframe"`）**：由插件提供 HTML/JS/CSS，挂载在独立沙箱中。适合复杂自定义交互、富排版画布或复用 React / Vue 项目；纯前端插件无需编写 Python。
+- **声明式原生 UI（`renderer: "declarative"`）**：由 Python 命令返回组件树 JSON，宿主直接用原生控件渲染。适合表单、设置页、轻量浮层；**所有动作型入口**（`editor.toolbar`、`menu.*`、可点击 `statusbar`）强制要求使用 `declarative`。
 
----
+| 界面需求 | 推荐路线 | 深入页面 |
+| :--- | :--- | :--- |
+| 独立侧栏应用、复杂交互、React/Vue 前端 | `iframe` | 本页下方 |
+| 与宿主视觉一致的原生表单、本地即时交互 | `declarative` | [声明式原生面板](/plugin-sdk/ui/declarative) |
+| 对话框、锚定气泡浮层与动作副作用链 | `app.overlay`（两者皆可） | [浮层与 Action Effects](/plugin-sdk/ui/overlays) |
+| 编辑器工具栏按钮、状态栏、对象右键菜单与设置页 | `declarative` 动作或 `settings` | [添加编辑器工具栏按钮](/plugin-sdk/ui/editor-toolbar) |
 
-## 从 `iframe` 到宿主原生 UI：什么时候用哪个
+## 开发 iframe 视图
 
-OpenFic 支持两种视图渲染器，通过视图上的 `renderer` 字段区分（省略时默认为 `"iframe"`），且同一个 `plugin.json` 可以在 `views` 数组中混合声明：
+### 声明清单与资源边界
 
-- **`renderer: "declarative"`（宿主原生 UI）**：插件不提供 HTML，而是由 `render` 命令返回 `UIDocument` JSON，宿主将其渲染为原生组件；交互通过 `action` 命令或纯本地 `localActions` 处理。宿主会自动对文本、Markdown 和链接做安全处理，不会执行其中的原始 HTML、`<script>` 标签或 `javascript:` 链接。
-- **`renderer: "iframe"`（内嵌网页）**：视图通过 `entry` 指向插件包内的 `.html` 文件（并把目录放入 `resources`），页面内通过全局 `OpenFic`（`window.OpenFic` / `getSDK()`）与宿主通信。
+每个 `iframe` 视图必须把 `entry` 指向 `resources` 目录下的 `.html` 文件，且不能设置 `render` 或 `action` 字段：
 
-| 维度 | 宿主原生 UI（`declarative`） | 内嵌网页（`iframe`） |
-| --- | --- | --- |
-| 适用场景 | 表单、设置页、侧边栏控件、工具栏/菜单动作按钮、状态栏与轻量浮层 | 需要自定义画布、复杂交互布局或既有 Web 前端页面的面板 |
-| 入口配置 | 绑定 `render` / `action` / `status` 插件命令，禁止设置 `entry` | 必须设置指向 `.html` 的 `entry`，禁止绑定 `render` / `action` |
-| 宿主支持插槽 | 所有视图插槽；`editor.toolbar`、`menu.*` 及交互式 `statusbar` 强制要求 `declarative` | 侧边栏、设置页或 `app.overlay` 等内容型视图 |
-| 通信与副作用 | `action` 返回 `UIActionResult`（`effects` + 可选 `next`），由宿主桥顺序执行 | 页面内直接 `await OpenFic.*` 调用宿主桥，可用 `OpenFic.ui.resize(height)` 调整高度 |
-| 样式与安全 | 自动融入宿主主题，宿主拦截不安全 HTML/脚本与协议 | 自行处理样式（可读取 `Context.theme`）与页面脚本 |
-
-<Tip>
-凡是动作型入口（`presentation: "action"`），包括 `editor.toolbar`、全部 `menu.*` 插槽以及可点击的 `statusbar`，宿主都会校验 `renderer` 必须为 `"declarative"`。
-</Tip>
-
----
-
-## 步骤一：在 `plugin.json` 中声明混合视图
-
-下面这份 `plugin.json` 同时演示了四种常见视图：完整交互的声明式侧边栏（`native`）、仅使用宿主本地状态的视图（`local`）、非交互状态栏（`status`）以及传统内嵌页面（`legacy`）。
-
-```json
+```json plugin.json（视图片段）
 {
-  "id": "declarative-test",
-  "name": "Declarative UI fixture",
-  "version": "1.0.0",
-  "api_version": 1,
-  "entry": "main.py",
-  "resources": [
-    "panel"
-  ],
-  "capabilities": [
-    "ui",
-    "storage",
-    "projects.read"
-  ],
+  "resources": ["panel"],
+  "capabilities": ["ui"],
   "views": [
     {
-      "id": "native",
-      "title": "Native controls",
-      "renderer": "declarative",
-      "render": "ui.render",
-      "action": "ui.action"
-    },
-    {
-      "id": "local",
-      "title": "Local controls",
-      "renderer": "declarative",
-      "render": "ui.render"
-    },
-    {
-      "id": "status",
-      "title": "Status",
-      "slot": "statusbar",
-      "presentation": "none",
-      "status": "ui.status"
-    },
-    {
-      "id": "legacy",
-      "title": "Legacy iframe",
-      "entry": "panel/index.html"
+      "id": "workspace",
+      "title": "写作工具箱",
+      "slot": "sidebar.extensions",
+      "renderer": "iframe",
+      "entry": "panel/index.html",
+      "icon": "panel/icon.svg"
     }
   ]
 }
 ```
 
-将[快速开始](/plugin-sdk/quickstart)的 `panel/index.html` 和 `panel/app.js` 也复制到这个包的 `panel/`，让混合视图中的 iframe 有实际入口。以下 `main.py` 位于包根目录。
+<Note>
+`sidebar.extensions` 视图的 `icon` 是相对 `plugin.json` 的图片路径（支持 `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg`，单文件不超过 256 KiB）；若省略，宿主回退使用清单顶层的 `icon`。
+</Note>
 
-这里有几个宿主校验要点：
+### SDK 注入与可选 TypeScript 封装
 
-- 省略 `slot` 时默认挂载到 `"sidebar.extensions"`；省略 `renderer` 时默认为 `"iframe"`。
-- `legacy` 使用 `entry: "panel/index.html"`，因此需要把 `"panel"` 列入 `resources`，且 `entry` 必须是安全的相对 `.html` 路径。
-- `render`、`action`、`status` 绑定的必须是插件自定义命令，**不能以 `sdk.` 开头**。
+宿主返回入口 HTML 时，会自动在应用脚本之前注入前端 SDK 并挂载只读对象 `window.OpenFic`（同时把 `data-theme` 和 `lang` 同步到 `<html>` 元素）。**不要在 HTML 中硬编码 `sdk.js` 路径。**
 
----
+如果你使用 TypeScript 或前端打包工具，可从 OpenFic 仓库本地安装零依赖的类型封装包：
 
-## 步骤二：编写可运行的 `render`、`action` 与 `status`
-
-在插件的 `main.py` 中注册对应的命令函数。宿主渲染视图时会传入 `UIRenderRequest`（包含 `viewId`、`slot`、`columns`、`context`），用户操作组件时会传入 `UIEventRequest`（额外包含 `id`、`event`、`value`）。
-
-```python
-"""示例：状态栏与侧边栏共享一个计数。"""
-
-
-def component(kind, children=None, **props):
-    return {"type": kind, "props": props, "children": children}
-
-
-async def render(context, params):
-    if params["viewId"] == "local":
-        return {
-            "state": {"open": {"initial": True, "persist": True}},
-            "localActions": {"local.toggle": [{"op": "toggle", "state": "open"}]},
-            "tree": {
-                "type": "Box",
-                "children": [
-                    {"type": "Button", "props": {"onPress": "local.toggle"}, "children": "显示或隐藏提示"},
-                    {"type": "Text", "children": "这是宿主本地状态。", "when": {"state": "open", "equals": True}},
-                ],
-            },
-        }
-    state = await context.storage.get("state", {})
-    children = [
-        component("Text", "记录本次写作练习"),
-        component("Text", f"Count: {state.get('count', 0)}"),
-        component("Button", label="Increment", onPress="increment"),
-        component(
-            "Input",
-            key="name",
-            label="Name",
-            value=state.get("name", ""),
-            onInput="name",
-            onSubmit="submit",
-        ),
-        component("Text", f"Name: {state.get('name', '')}"),
-        component("Text", f"Submitted: {state.get('submitted', '')}"),
-        component(
-            "Select",
-            label="Mode",
-            value=state.get("mode", "one"),
-            options=[
-                {"value": "one", "label": "First"},
-                {"value": "two", "label": "Second"},
-            ],
-            onSelect="mode",
-        ),
-        component("Text", f"Mode: {state.get('mode', 'one')}"),
-        component(
-            "Checkbox",
-            label="Enabled",
-            checked=state.get("enabled", False),
-            onChange="enabled",
-        ),
-        component(
-            "Switch",
-            label="Automatic",
-            checked=state.get("automatic", False),
-            onChange="automatic",
-        ),
-        component("Code", "const safe = true;"),
-        component("Markdown", "**下次继续时，进度会保留。**"),
-        component("Badge", "Native badge"),
-        component("Progress", label="Completion", value=40),
-        component("Separator"),
-    ]
-    return {"tree": component("Box", children, gap=2)}
-
-
-async def action(context, params):
-    state = await context.storage.get("state", {})
-    identity = params["id"]
-    if identity == "increment":
-        state["count"] = state.get("count", 0) + 1
-    elif identity in {"name", "mode", "enabled", "automatic"}:
-        state[identity] = params["value"]
-    elif identity == "submit":
-        state["submitted"] = params["value"]
-    else:
-        raise ValueError("Unknown action")
-    await context.storage.set("state", state)
-    context.invalidate_ui()
-
-
-async def status(context, params):
-    state = await context.storage.get("state", {})
-    return {
-        "items": [
-            {"type": "icon", "name": "Activity"},
-            {"type": "text", "text": str(state.get("count", 0))},
-        ]
-    }
-
-
-def register(host):
-    host.register_command("ui.render", render)
-    host.register_command("ui.action", action)
-    host.register_command("ui.status", status)
+```bash 本地安装类型与模块封装
+npm install file:/path/to/OpenFic/packages/plugin-sdk
 ```
 
-这段代码同时体现了声明式 UI 的四条核心机制：
+```ts panel/src/main.ts
+import OpenFic from "@openfic/plugin-sdk";
 
-1. **状态更新与重绘**：`action` 写入 `context.storage` 后调用 `context.invalidate_ui()`，通知宿主重新调用 `render` 刷新该视图（若状态栏也依赖同一份数据，可按需刷新对应视图）。
-2. **宿主本地状态（`state` 与 `localActions`）**：`local` 视图没有绑定 `action` 命令，而是由 `render` 返回 `state` 定义（支持 `initial` 与 `persist`）和以 `local.` 为前缀的 `localActions`（如 `{"op": "toggle", "state": "open"}`），交互直接在宿主侧完成，无需往返插件进程。
-3. **状态栏数据协议**：`statusbar` 视图的 `status` 命令返回 `{"items": [...]}`，通过 `{"type": "icon", "name": "..."}` 和 `{"type": "text", "text": "..."}` 组合展示；不能在 `plugin.json` 的状态栏视图上直接配置 `icon`。
-4. **多树文档扩展**：除单树 `{ "tree": UINode }` 外，`UIDocument` 也支持返回 `trees`（`component` 可为 `"View"`、`"AbovePrompt"`、`"Pane"`、`"Spinner"`，可带 `requestId`）、`panes`（`id`、`title`、`focus`、`closeOnEscape`）、`commands`（`{ "name": string }`）以及可选 `css`。
+const ctx = await OpenFic.ready;
+console.log(ctx.pluginId, ctx.projectId, ctx.theme);
 
----
-
-## 步骤三：通过效果（Effects）打开和关闭浮层（Overlay）
-
-声明式 `action` 运行在插件侧，不能直接操作宿主前端窗口。需要执行提示、复制、导航、编辑正文或开关浮层时，`action` 应返回一个 `UIActionResult` 对象：
-
-```ts
-export interface UIActionResult {
-  effects: {
-    method: string;
-    params?: Record<string, Json>;
-    discardResult?: boolean;
-  }[];
-  next?: string;
+// 仅在嵌入式视图（如 dialog/popover/overlay）内生效，需要 ui 能力
+if (ctx.slot === "app.overlay") {
+  await OpenFic.ui.resize(420);
 }
 ```
 
-**宿主与插件的协作流程如下**：
+### 沙箱与通信限制
 
-1. 插件在 `action` 返回 `{"effects": [...], "next": "..."}`。
-2. 宿主通过带权限检查的宿主桥（capability-checked host bridge）**按顺序**执行 `effects`。
-3. 单批最多 **16** 个 effect，最多链式触发 **4** 批；若设置了 `next`，宿主会把本批执行结果作为下一次 `UIEventRequest` 的 `value`（`id` 等于 `next`）回传给插件。无需保留某项返回值时，可在该 effect 上设置 `discardResult: true`。
+iframe 视图运行在 `sandbox="allow-scripts"` 且附带严格 CSP 响应头中，开发时需注意以下边界：
 
-下面通过「工具栏动作按钮 + `app.overlay` 浮层」把这一机制串起来。
+- **禁止内联脚本与直连外部网络**：CSP 要求 `script-src 'self'` 与 `connect-src 'none'`。脚本请放在 `resources` 内的外部 `.js` 文件；需要访问外部 API 时，通过 [受限网络接口](/plugin-sdk/data/network) 经宿主代理请求。
+- **并发与负载上限**：单个 iframe 视图同时在途调用最多 `8` 个；调用 `sdk.*` / `host.*` 参数上限 `4 MiB`，自定义插件命令参数上限 `64 KiB`；单次调用前端超时 `125` 秒（后端 `120` 秒）。
+- **视图刷新与高度**：嵌入式 iframe 可调用 `OpenFic.ui.resize(height)`（范围 `0–1600` 像素）；侧栏整页视图（`sidebar.extensions`）会自动撑满区域，调用 `resize` 会报错。
 
-先在 `plugin.json` 的 `capabilities` 数组中追加 `"ui.overlay"`，保留已有的 `"ui"` 和 `"storage"`。然后把下面的两个对象追加到现有 `views` 数组，不要替换原视图：一个挂在 `editor.toolbar` 的动作按钮，另一个挂在 `app.overlay` 的浮层。
+## 下一步
 
-```json
-{
-  "views": [
-    {
-      "id": "quick-trigger",
-      "title": "Quick overlay",
-      "slot": "editor.toolbar",
-      "renderer": "declarative",
-      "presentation": "action",
-      "placement": "right-end",
-      "icon": "Activity",
-      "action": "overlay.open"
-    },
-    {
-      "id": "quick-panel",
-      "title": "Quick panel",
-      "slot": "app.overlay",
-      "renderer": "declarative",
-      "presentation": "popover",
-      "showCloseButton": true,
-      "render": "overlay.render",
-      "action": "overlay.action"
-    }
-  ]
-}
-```
-
-把这三个处理函数加到 `main.py`；将结尾的三条注册调用并入原来的 `register(host)`，不要额外定义第二个同名函数。popover 必须有锚点；工具栏触发时从 `params["context"]["anchor"]` 读取：
-
-```python
-async def open_overlay(context, params):
-    anchor = params.get("context", {}).get("anchor")
-    if anchor is None:
-        return {"effects": [{"method": "ui.toast", "params": {"text": "缺少工具栏锚点"}}]}
-    effect_params = {"viewId": "quick-panel", "anchor": anchor}
-    return {
-        "effects": [
-            {"method": "ui.openOverlay", "params": effect_params},
-        ]
-    }
-
-
-async def render_overlay(context, params):
-    return {
-        "tree": {
-            "type": "Box",
-            "props": {"gap": 2},
-            "children": [
-                {"type": "Text", "props": {}, "children": "浮层已由宿主打开"},
-                {
-                    "type": "Button",
-                    "props": {"label": "关闭浮层", "onPress": "close"},
-                    "children": None,
-                },
-            ],
-        }
-    }
-
-
-async def overlay_action(context, params):
-    if params["id"] == "close":
-        return {"effects": [{"method": "ui.closeOverlay"}]}
-    return {"effects": []}
-
-
-def register(host):
-    host.register_command("overlay.open", open_overlay)
-    host.register_command("overlay.render", render_overlay)
-    host.register_command("overlay.action", overlay_action)
-```
-
-如果浮层本身采用 `renderer: "iframe"`，页面内可以直接调用 `OpenFic.ui.openOverlay(viewId, anchor?)`、`OpenFic.ui.closeOverlay()`、`OpenFic.ui.close()`，（popover 要提供或继承有效锚点），并通过 `OpenFic.ui.setOverlayBounds({ x, y, width, height })` 调整浮层位置与尺寸。
-
----
-
-下一步：[编辑器与选区](/plugin-sdk/editor) · [API 速查](/plugin-sdk/reference)。
+<Columns cols={2}>
+  <Card title="声明式原生面板" icon="blocks" href="/plugin-sdk/ui/declarative">
+    用 Python 返回组件树，复用宿主 宿主的 Radix Themes 和项目组件。
+  </Card>
+  <Card title="浮层与 Action Effects" icon="layers" href="/plugin-sdk/ui/overlays">
+    打开对话框或锚定气泡，并了解动作命令如何触发宿主副作用。
+  </Card>
+</Columns>

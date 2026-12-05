@@ -1,0 +1,52 @@
+---
+title: "声明式 Action Effects（UIActionResult）"
+description: "声明式 action 响应通过 UIActionResult.effects 经宿主桥顺序执行受能力校验的客户端操作。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+在 `renderer: "declarative"` 视图中，后端处理 `UIEventRequest` 时可返回 `UIActionResult`，委托宿主按顺序执行编辑器、选区、界面或助手操作。
+
+## 返回结构
+
+```ts
+interface UIActionResult {
+  effects: {
+    method: EffectMethod;
+    params?: Record<string, Json>;
+    discardResult?: boolean;
+  }[];
+  next?: string;
+}
+```
+
+## 支持的 24 个 Effect 方法
+
+| 类别 | 允许的 `method` |
+| --- | --- |
+| 编辑器（9） | `editor.read`、`editor.insert`、`editor.replaceSelection`、`editor.setContent`、`editor.setSelection`、`editor.focus`、`editor.save`、`editor.undo`、`editor.redo` |
+| 选区（1） | `selection.read` |
+| 宿主界面（12） | `ui.navigate`、`ui.openExternal`、`ui.toast`、`ui.confirm`、`ui.copy`、`ui.download`、`ui.invalidate`、`ui.context`、`ui.tools`、`ui.close`、`ui.openOverlay`、`ui.closeOverlay` |
+| 助手（2） | `assistant.fill`、`assistant.quote` |
+
+## 能力与易误解边界
+
+- **仅限 `action` 响应**：`UIActionResult` 只能由声明式 `action` 处理器返回，不能用于 `render`。
+- **批处理与链式上限**：`effects` 在受能力校验的宿主桥中**严格顺序执行**；**每批最多 16 个 effect，最多连续执行 4 批**。
+- **`next` 与 `discardResult`**：设置 `next`（下一个 action ID）后，宿主会把本批执行结果作为下一次 `UIEventRequest.value` 回调后端；单个 effect 设置 `discardResult: true` 可丢弃其返回值以减小回传负载。
+- **与浏览器 SDK 的差异**：`ui.tools` 与 `assistant.quote` **仅列于 `UIActionResult.effects`**，未暴露在浏览器 `window.OpenFic` 上；反之，`ui.resize` 与 `ui.setOverlayBounds` 仅存在于浏览器 SDK，不能作为 effect 调用。
+- **权限校验一致**：每个 effect 仍须声明对应能力（如 `ui.openOverlay` 需同时声明 `ui` 与 `ui.overlay`），见 [权限与能力声明](/plugin-sdk/permissions)。
+
+## 示例
+
+```json
+{
+  "effects": [
+    { "method": "editor.read" },
+    { "method": "ui.toast", "params": { "text": "正在分析当前章节…" }, "discardResult": true }
+  ],
+  "next": "analyze-chapter"
+}
+```
+
+延伸阅读：[声明式原生 UI 协议](/plugin-sdk/api/declarative-ui) · [UI 视图开发](/plugin-sdk/ui)

@@ -1,0 +1,12 @@
+---
+title: "包内资源 API"
+description: "读取清单声明的静态文件。"
+---
+
+`assets.read()` 用于读取在 `resources` 中声明的包内文件。要读写运行中生成的文件，请用[插件文件](/plugin-sdk/api/files)。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `assets.read(name: string)` | `Promise<{ name: string; mime: string; base64: string }>` | 读取插件在 `plugin.json` 中显式声明的公开 `resources` 静态资源（相对路径）。 |

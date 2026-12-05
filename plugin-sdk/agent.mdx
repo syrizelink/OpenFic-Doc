@@ -1,336 +1,109 @@
 ---
-title: 扩展 Agent：工具、Hook 与工作流
-description: 通过 Python 插件向 OpenFic Agent 注册工具、挂载事件 Hook、提供自定义工作流图，并了解完整启用流程与可测试示例。
+title: "注册 Agent 工具"
+sidebarTitle: "注册 Agent 工具"
+description: "通过 Python 插件向 OpenFic Agent 注册 JSON Schema 校验的工具，编写本地单元测试，并在 Agent 设置中启用。"
+keywords: ["OpenFic", "plugin-sdk", "agent.tools", "register_tool", "plugin_tools", "JSON Schema"]
 ---
 
-OpenFic 插件通过 Python 入口的 `register(host)` 向宿主 `Registration` 对象注册 Agent 扩展点，涵盖 **Agent 工具（Tools）**、**事件中间件（Hooks）**、**自定义工作流（Graphs）** 以及 **命令与定时任务**。如果你尚未建立插件工程，请先阅读[快速开始](/plugin-sdk/quickstart)与[清单、目录结构与打包发布](/plugin-sdk/manifest)。
+下面的示例为 Agent 添加一个工具，用来为项目记录写作核对事项。工具由 Agent 在需要时调用，不会在启用插件时自动运行。
 
-## 宿主与 Agent 扩展边界
+## 前置条件
 
-宿主与插件在 Agent 生命周期中职责分离：
+- 已了解 `plugin.json` 与 `entry` 入口（见 [校验与打包发布](/plugin-sdk/getting-started/check-and-pack)）。
+- 本示例需要声明三项能力：`agent.tools`（注册工具）、`project.entities.read`（读取项目实体概览）和 `storage`（保存备忘）。
 
-- **注册即隔离**：每次插件激活都会获得全新的 `Registration`；所有工具名自动加上 `plugin_<plugin_id>_` 前缀（连字符 `-` 转为下划线 `_`），所有工作流 ID 自动加上 `<plugin_id>/` 前缀，避免插件间冲突。
-- **能力与显式授权双重门禁**：
-  1. 插件必须在 `plugin.json` 中声明对应能力（`agent.tools`、`agent.hooks`、`agent.graph`、`agent.models`、`agent.invoke`）以及内部会访问的数据/存储能力。
-  2. **工具默认不自动暴露给 Agent**：宿主通过 `plugin_tool_names_for_agent(metadata)` 检查 Agent 元数据中的 `plugin_tools` 列表，只有明确选中的工具才会被注入该 Agent。
+## 工具名称与启用方式
 
----
+- **自动命名空间**：注册工具名 `record_entity_note` 时，宿主会自动拼成 `plugin_<plugin_id_下划线化>_<name>`，避免不同插件冲突。
+- **默认不自动暴露**：注册完成不代表所有 Agent 都能调用，还必须在目标 Agent 的元数据 `plugin_tools` 中显式勾选完整工具名。
 
-## 任务一：向 Agent 添加一个可测试工具
+## 分步实现 `story-checklist` 工具
 
-下面构建一个完整的插件 `story-checklist`，提供一个名为 `record_entity_note` 的工具：它读取项目实体概览，将写作核对备忘存入插件专属存储，并返回结构化结果。
+<Steps>
+  <Step title="编写清单 plugin.json">
+    在 `story-checklist/plugin.json` 中声明 Python 入口和工具执行所需的全部最小能力：
 
-### 第 1 步：声明清单权限
+    ```json story-checklist/plugin.json
+    {
+      "id": "story-checklist",
+      "name": "写作核对清单",
+      "version": "0.1.0",
+      "api_version": 1,
+      "entry": "plugin.py",
+      "capabilities": ["agent.tools", "project.entities.read", "storage"]
+    }
+    ```
+  </Step>
 
-在 `plugin.json` 中声明 `agent.tools` 以及工具执行时实际用到的能力（`project.entities.read` 与 `storage`）：
+  <Step title="编写 Schema、处理函数与注册代码">
+    在 `story-checklist/plugin.py` 中定义参数 Schema 与异步处理函数，并在 `register(host)` 中调用 `host.register_tool()`：
 
-```json
-{
-  "id": "story-checklist",
-  "name": "写作核对清单",
-  "version": "0.1.0",
-  "api_version": 1,
-  "format": "openfic",
-  "entry": "plugin.py",
-  "capabilities": [
-    "agent.tools",
-    "project.entities.read",
-    "storage"
-  ]
-}
-```
+    ```python story-checklist/plugin.py
+    from __future__ import annotations
+    from typing import Any
 
-### 第 2 步：编写 Schema、处理函数与注册代码
-
-在插件目录中创建 `plugin.py`：
-
-```python
-from __future__ import annotations
-
-from typing import Any
-
-# 必须为合法的 JSON Schema Draft 2020-12，顶层 type 必须是 "object"，且不可含外部 $ref
-RECORD_ENTITY_NOTE_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "project_id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "目标项目 ID",
+    # 顶层 type 必须为 "object"，符合 Draft 2020-12，禁止外部 $ref
+    RECORD_ENTITY_NOTE_SCHEMA: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "project_id": {"type": "string", "minLength": 1, "description": "目标项目 ID"},
+            "note": {"type": "string", "minLength": 1, "maxLength": 500, "description": "核对备忘内容"},
         },
-        "note": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500,
-            "description": "要保存的核对备忘内容",
-        },
-    },
-    "required": ["project_id", "note"],
-    "additionalProperties": False,
-}
-
-
-async def record_entity_note(context: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """读取项目实体信息，并将核对备忘持久化到插件 storage。"""
-    project_id = params["project_id"]
-    note = params["note"].strip()
-
-    # 需要 project.entities.read 能力
-    entities = await context.data.project_entities(project_id)
-
-    # 需要 storage 能力；按项目隔离键名
-    storage_key = f"checklist:{project_id}"
-    existing = await context.storage.get(storage_key) or []
-    if not isinstance(existing, list):
-        existing = []
-
-    updated = [*existing, note]
-    await context.storage.set(storage_key, updated)
-    context.log(f"Recorded note for project {project_id} (total={len(updated)})")
-
-    # 返回可 JSON 序列化的结构化数据供 Agent 消费
-    return {
-        "ok": True,
-        "project_id": project_id,
-        "entity_summary_keys": sorted(entities.keys()) if isinstance(entities, dict) else [],
-        "total_notes": len(updated),
+        "required": ["project_id", "note"],
+        "additionalProperties": False,
     }
 
 
-def register(host: Any) -> None:
-    host.register_tool(
-        name="record_entity_note",
-        description="读取项目实体结构并向插件核对清单追加一条写作备忘。",
-        schema=RECORD_ENTITY_NOTE_SCHEMA,
-        handler=record_entity_note,
-        category="写作辅助",
-        display_name="记录实体核对备忘",
-        title="实体核对备忘",
-        access_level="write",
-        icon="clipboard-check",
-        detail="读取项目实体并写入插件备忘清单",
-    )
-```
+    async def record_entity_note(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+        project_id = params["project_id"]
+        note = params["note"].strip()
 
-### `register_tool` 参数与校验规则
+        entities = await context.data.project_entities(project_id)
+        key = f"checklist:{project_id}"
+        existing = await context.storage.get(key) or []
+        updated = [*(existing if isinstance(existing, list) else []), note]
 
-| 参数 | 要求与默认值 | 说明 |
-| :--- | :--- | :--- |
-| `name` | 必填，正则 `^[a-z][a-z0-9_]{0,39}$` | 插件内不可重复；最终暴露给 Agent 的名称为 `plugin_<plugin_id_下划线化>_<name>`。 |
-| `description` | 必填 `str` | 提供给模型的工具用途描述。 |
-| `schema` | 必填 `dict` | 顶层 `type` 必须为 `"object"`，通过 `Draft202012Validator.check_schema` 校验，且禁止任何非 `#` 开头的外部 `$ref`。 |
-| `handler` | 必填可调用对象 | 异步处理函数，接收 `(context, params)` 并返回可 JSON 序列化的结果。 |
-| `category` | 必填关键字参数，非空 `str` | 工具分类名（自动去首尾空白）。 |
-| `display_name` | 必填关键字参数，非空 `str` | 展示名称（自动去首尾空白）。 |
-| `access_level` | 可选，默认 `"write"` | 仅允许 `"write"` 或 `"readonly"`。 |
-| `title` | 可选非空 `str` | 工具调用标题，省略时默认取 `display_name`。 |
-| `icon` | 可选 `str` | Lucide 图标名，或扩展名为 `.png`/`.jpg`/`.jpeg`/`.webp`/`.svg` 的包内合法资源路径。 |
-| `detail` | 可选 `str` 或可调用对象 | 展示详情；字符串自动截断至 1024 字符，也可传同步/异步回调 `(params, result) -> str \| None`。 |
-
-### 第 3 步：本地编写可运行的单元测试
-
-在将插件打包前，可直接用 Python 标准库 `unittest` 与 `jsonschema` 验证 Schema、注册参数和异步处理逻辑（保存为 `test_plugin.py` 并运行 `python -m unittest test_plugin.py`）：
-
-```python
-import unittest
-import jsonschema
-
-from plugin import RECORD_ENTITY_NOTE_SCHEMA, record_entity_note, register
-
-
-class FakeData:
-    async def project_entities(self, project_id: str):
-        return {"characters": ["林川"], "world_entries": [{"id": "entry-1", "name": "北港", "is_enabled": True}]}
-
-
-class FakeStorage:
-    def __init__(self):
-        self._store = {}
-
-    async def get(self, key: str):
-        return self._store.get(key)
-
-    async def set(self, key: str, value):
-        self._store[key] = value
-
-
-class FakeContext:
-    def __init__(self):
-        self.data = FakeData()
-        self.storage = FakeStorage()
-        self.logs = []
-
-    def log(self, message: str, level: str = "info"):
-        self.logs.append((level, message))
-
-
-class FakeHost:
-    def __init__(self):
-        self.tools = {}
-
-    def register_tool(self, name, description, schema, handler, **kwargs):
-        jsonschema.Draft202012Validator.check_schema(schema)
-        assert schema.get("type") == "object"
-        self.tools[name] = {
-            "description": description,
-            "schema": schema,
-            "handler": handler,
-            **kwargs,
+        await context.storage.set(key, updated)
+        context.log(f"Recorded note for {project_id} (total={len(updated)})")
+        return {
+            "ok": True,
+            "project_id": project_id,
+            "entity_summary_keys": sorted(entities.keys()) if isinstance(entities, dict) else [],
+            "total_notes": len(updated),
         }
 
 
-class TestStoryChecklistTool(unittest.IsolatedAsyncioTestCase):
-    async def test_register_and_execute_tool(self):
-        host = FakeHost()
-        register(host)
-
-        self.assertIn("record_entity_note", host.tools)
-        spec = host.tools["record_entity_note"]
-        self.assertEqual(spec["access_level"], "write")
-
-        params = {"project_id": "proj-1", "note": "核对第三章人物出场时间"}
-        jsonschema.validate(instance=params, schema=RECORD_ENTITY_NOTE_SCHEMA)
-
-        ctx = FakeContext()
-        result = await spec["handler"](ctx, params)
-
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["total_notes"], 1)
-        self.assertEqual(result["entity_summary_keys"], ["characters", "world_entries"])
-        self.assertEqual(ctx.logs[0][0], "info")
-```
-
-### 第 4 步：完整的工具启用流程
-
-工具注册后，必须同时满足以下三个条件才会在 Agent 对话中生效：
-
-<Steps>
-  <Step title="插件已安装并处于启用状态">
-    宿主 `plugin_tools()` 仅收集 `plugin.enabled` 为真且已完成 `register(host)` 激活的插件工具。
-  </Step>
-  <Step title="确认完整工具名">
-    宿主按 `plugin_{plugin_id.replace('-', '_')}_{tool_name}` 规则生成对外工具名。以上示例中，`id` 为 `story-checklist`、工具名为 `record_entity_note`，因此完整工具名为：
-
-    ```text
-    plugin_story_checklist_record_entity_note
-    ```
-  </Step>
-  <Step title="在 Agent 元数据中显式勾选工具">
-    宿主 `plugin_tool_names_for_agent(metadata)` 只会暴露出现在 `metadata["plugin_tools"]` 列表中的插件工具：
-
-    ```json
-    {
-      "plugin_tools": [
-        "plugin_story_checklist_record_entity_note"
-      ]
-    }
+    def register(host: Any) -> None:
+        host.register_tool(
+            name="record_entity_note",
+            description="读取项目实体结构并向插件核对清单追加一条写作备忘。",
+            schema=RECORD_ENTITY_NOTE_SCHEMA,
+            handler=record_entity_note,
+            category="写作辅助",
+            display_name="记录实体核对备忘",
+            title="实体核对备忘",
+            access_level="write",
+            icon="ClipboardCheck",
+            detail="读取项目实体并写入插件备忘清单",
+        )
     ```
 
-    在 **设置 → Agent** 中编辑对应 Agent 的工具选择。不要用 `OpenFic.agent.tools()` 查验这个插件工具：该接口只列宿主内置工具。
+    `category` 和 `display_name` 是必填关键字参数；`access_level` 仅接受 `"write"`（默认）或 `"readonly"`；`icon` 可填 Lucide 图标名或位于 `resources` 内的图片路径；`detail` 支持字符串（截断至 1024 字符）或 `(params, result) -> str | None` 同步/异步回调。完整参数规则见 [Agent API 参考](/plugin-sdk/api/agent)。
+  </Step>
+
+
+  <Step title="安装并在目标 Agent 中启用工具">
+    打包并启用 `story-checklist` 后，该工具对外名称为 `plugin_story_checklist_record_entity_note`。打开 **设置 → Agent**，在对应 Agent 的工具列表中勾选它（写入该 Agent 的 `metadata.plugin_tools`）。
+
+    <Note>
+    不要用 `OpenFic.agent.tools()` 验证插件工具是否注册成功——该接口只返回宿主内置工具。请在插件管理详情页或 Agent 工具选择器中核对。
+    </Note>
   </Step>
 </Steps>
 
----
+## 接下来
 
-## 任务二：挂载事件 Hook
-
-普通 Hook 接收 `(context, event, next)`；宿主按 `priority` 升序执行，每个处理器最多调用一次 `next`。注册 `editor.change` 还需要 `editor.read`，要改写正文还需 `editor.write`。
-
-`usage.recorded` 和 `turn.settled` 是例外：它们只观察已提交的结果，返回值不会改变运行或计量，单个回调超时为 3 秒。
-
-### 注册 Hook
-
-在 `plugin.json` 中声明 `"agent.hooks"`，然后在 `register(host)` 中调用 `host.register_hook(event, handler, priority=0)`。如果沿用前面的工具示例，请把下方的注册循环并入已有的 `register`：
-
-```python
-async def observe(context, event, next):
-    context.log("插件 Hook 已触发")
-    result = await next(event)
-    return result
-
-
-def register(host):
-    for event in (
-        "session.start",
-        "session.end",
-        "turn.start",
-        "turn.complete",
-        "prompt.submit",
-        "context.build",
-        "tool.call",
-        "tool.result",
-        "data.changed",
-        "agent.spawn",
-    ):
-        host.register_hook(event, observe, priority=0)
-```
-
-### 支持的事件列表（`EVENTS`）
-
-向 `register_hook` 传入未列出的事件名会直接抛出 `ValueError("Unsupported event: ...")`：
-
-| 分组 | 事件名 |
-| :--- | :--- |
-| 会话与轮次 | `session.start`、`session.end`、`turn.start`、`turn.step`、`turn.complete`、`turn.settled`、`usage.recorded`、`agent.spawn` |
-| 提示词与上下文 | `prompt.submit`、`prompt.compose`、`prompt.section`、`prompt.context`、`context.build` |
-| 工具管线 | `tool.call`、`tool.result`、`tool.describe` |
-| 编辑器、数据与 UI | `editor.change`、`data.changed`、`ui.render`、`ui.press`、`ui.input`、`ui.select` |
-
-### 调试 Hook 与引用展开注意事项
-
-- **预览派发（`hooks.preview`）**：需要 `agent.hooks` 能力，可通过 `await context.call("hooks.preview", {"event": "prompt.submit", "data": {...}})` 或前端 `await OpenFic.hooks.preview("prompt.submit", {...})` 触发模拟派发。注意 `usage.recorded` 与 `turn.settled` **不允许**通过 `hooks.preview` 触发，调用会抛出 `ValueError("Unknown event")`。
-- **插件引用展开**：若用户消息中包含带 `plugin_data` 的选区引用（`<of-mention kind="selection" ...>`），宿主 `expand_quotes` 会校验元数据中的 `pluginId` 对应的插件已启用且激活；否则会抛出 `ValueError("Quote plugin is unavailable: <pluginId>")`。
-
----
-
-## 任务三：注册并选择自定义工作流（Graph）
-
-需要替换项目默认 Agent 执行图时，可在插件中注册命名工作流提供方（Graph Provider）。
-
-### 1. 声明能力并注册提供方
-
-声明 `agent.graph`；调用工作流选择接口还要声明 `projects.read`。下面是**注册片段，不是完整可运行的图**。你须提供同步或异步工厂 `build_custom_graph(context, model)`，返回有 `ainvoke` 方法的对象；名字需符合 `^[a-z][a-z0-9-]{0,39}$`。
-
-```python
-def register(host):
-    # build_custom_graph 来自你的项目；实现签名为 (context, model)。
-    host.register_graph("outline-review", build_custom_graph)
-```
-
-### 2. 查询与按项目绑定工作流
-
-工作流绑定按项目保存。目录中的完整提供方标识为 `"<plugin_id>/<provider>"`。
-
-```python
-# 查询所有已激活插件注册的工作流提供方（需要 agent.graph）
-providers = await context.call("workflow.providers")
-# 返回示例: [{"id": "story-checklist/outline-review", "plugin": "写作核对清单"}]
-
-# 为指定项目启用当前插件的工作流（需要 agent.graph 及对应项目读取权限）
-await context.call(
-    "workflow.select",
-    {"projectId": project_id, "provider": "outline-review"},
-)
-
-# 恢复为默认工作流（将 provider 设为 None）
-await context.call(
-    "workflow.select",
-    {"projectId": project_id, "provider": None},
-)
-```
-
-前端视图也可直接调用 `await OpenFic.workflow.select(projectId, "outline-review")` 或传入 `null` 取消绑定。运行 Agent 时，宿主 `selected_graph(state, config, model)` 会按 `state["project_id"]` 查找绑定记录，构造对应插件的 `PluginContext` 并调用已注册的 `factory`。图工厂的详细参数与返回契约请参阅[API 参考](/plugin-sdk/reference)。
-
----
-
-## 补充：命令、定时器与主动调用模型/Agent
-
-除上述三类核心 Agent 扩展点外，`Registration` 与 `PluginContext` 还提供以下协作能力：
-
-- **命令（`register_command`）**：命令名需匹配 `^[a-z][a-z0-9_.-]{0,79}$`，常用于响应前端视图或返回 UI 副作用（如 `{"effects": [{"method": "ui.openOverlay", "params": {...}}]}`），详见[界面与视图开发](/plugin-sdk/ui)。
-- **定时器（`register_interval`）**：`host.register_interval(seconds, handler)` 间隔必须在 `5` 秒至 `86400` 秒（24 小时）之间，并需声明 `timers` 能力；配合 `host.on_dispose(callback)` 在插件停用时清理资源。
-- **直接调用模型与 Agent**：
-  - 声明 `agent.models` 后，可调用 `context.models.complete(...)` 或前端 `OpenFic.models.complete(messages, modelId?, options?)`。不在活跃 Agent 运行中时，请显式传入已配置的模型 ID。
-  - 声明 `agent.invoke` 和 `sessions.write` 后，可通过 `context.agent` / `OpenFic.agent` 的 `start(projectId, modelId, options?)`、`send(sessionId, message, options?)`、`cancel(sessionId)` 驱动 Agent 会话。
-
-继续阅读：[权限与安全边界](/plugin-sdk/permissions) · [界面与视图开发](/plugin-sdk/ui) · [API 参考](/plugin-sdk/reference)
+- [测试 Agent 工具](/plugin-sdk/agent/test-tool)
+- [注册 Agent Hook](/plugin-sdk/agent/hooks)
+- [注册工作流](/plugin-sdk/agent/workflows)
+- [从插件启动 Agent 会话](/plugin-sdk/agent/run-session)

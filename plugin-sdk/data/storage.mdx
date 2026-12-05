@@ -1,0 +1,22 @@
+---
+title: "保存插件数据"
+description: "用隔离的键值存储保存用户设置或插件状态。"
+---
+
+在清单声明 `storage` 后，可以把 JSON 值保存在当前插件的命名空间内。它不会跨插件共享，也不会自动区分项目。
+
+以下代码可从 iframe 的保存按钮调用。如果没有打开项目，不要保存项目级数据。
+
+```js
+const sdk = window.OpenFic;
+const { projectId } = await sdk.ready;
+if (projectId) {
+  const key = `target:${projectId}`;
+  await sdk.storage.set(key, 1200);
+  console.log(await sdk.storage.get(key, 0));
+}
+```
+
+重新打开插件后，使用同一个键读取应得到原先保存的值。多个项目共用一个插件时，将项目 ID 放入键名。
+
+另见[写作便签示例](/plugin-sdk/getting-started/writing-memo)。

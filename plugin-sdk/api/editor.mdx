@@ -1,0 +1,64 @@
+---
+title: "编辑器读写与撤销栈（editor）"
+description: "读取当前章节或笔记快照、修改正文与选区、控制焦点、保存及撤销/重做。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+`editor` 命名空间直接与当前激活的宿主章节/笔记编辑器通信，用于插入、替换选区、覆写正文及操作编辑历史。场景实践见 [编辑器集成](/plugin-sdk/editor)。
+
+## 方法签名
+
+| 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `editor.read()` | `Promise<EditorSnapshot>` | 读取当前编辑器内容、选区与锁定状态。 |
+| `editor.insert(text: string)` | `Promise<EditorSnapshot>` | 在当前光标处插入文本，返回更新后快照。 |
+| `editor.replaceSelection(text: string)` | `Promise<EditorSnapshot>` | 替换当前选中文本，返回更新后快照。 |
+| `editor.setContent(text: string)` | `Promise<EditorSnapshot>` | 覆写整篇内容，返回更新后快照。 |
+| `editor.setSelection(from: number, to: number)` | `Promise<EditorSnapshot>` | 设置选区起止字符偏移，返回更新后快照。 |
+| `editor.focus()` | `Promise<void>` | 使编辑器获得焦点。 |
+| `editor.save()` | `Promise<void>` | 触发编辑器保存。 |
+| `editor.undo()` / `editor.redo()` | `Promise<void>` | 执行一次撤销或重做。 |
+
+## `EditorSnapshot` 结构
+
+```ts
+interface EditorSnapshot {
+  kind: "chapter" | "note";
+  id: string;
+  projectId: string;
+  title: string;
+  content: string;
+  selection: { from: number; to: number; text: string };
+  locked: boolean;
+}
+```
+
+## 能力与易误解边界
+
+- **所需能力**：读取通常需 `editor.read`，修改正文/选区需 `editor.write`；完整权限映射见 [权限与能力声明](/plugin-sdk/permissions)。
+- **写入前必查 `locked`**：编辑器处于锁定或生成中状态时 `snapshot.locked === true`，不应强行写入。
+- **异步弹窗后的竞态防覆盖**：在 `ui.confirm()` 或网络/模型调用之后写回前，务必再次 `editor.read()`，校验 `id`、`kind`、`locked`、`content` 与 `selection.from/to` 未变化，避免写错章节或覆盖用户刚输入的内容。
+- **无活动编辑器时不可用**：如果当前页面未打开章节或笔记，可先用 `ui.context()` 检查 `editor` 是否为 `null`；跨区域选区读取请改用 [全局选区](/plugin-sdk/api/selection)。
+
+## 示例
+
+```ts
+// plugin.json capabilities: ["editor.read", "editor.write", "ui"]
+const sdk = window.OpenFic;
+await sdk.ready;
+
+const before = await sdk.editor.read();
+if (!before.locked && before.selection.text) {
+  if (!(await sdk.ui.confirm("清理选中文本首尾空白？"))) return;
+  const now = await sdk.editor.read();
+  if (now.id !== before.id || now.kind !== before.kind || now.locked ||
+      now.content !== before.content ||
+      now.selection.from !== before.selection.from ||
+      now.selection.to !== before.selection.to) return;
+  await sdk.editor.replaceSelection(now.selection.text.trim());
+  await sdk.editor.focus();
+}
+```
+
+延伸阅读：[编辑器集成](/plugin-sdk/editor) · [全局选区快照](/plugin-sdk/api/selection)

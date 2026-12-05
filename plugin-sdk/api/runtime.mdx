@@ -1,0 +1,54 @@
+---
+title: "运行时、生命周期与上下文"
+description: "window.OpenFic、@openfic/plugin-sdk 接入方式、就绪等待、通用调用、日志与 Context 结构。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+OpenFic 插件前端不强制目录结构，资源路径均相对于 `plugin.json`。iframe 视图可通过宿主自动注入的 `window.OpenFic` 或可选类型包装 `@openfic/plugin-sdk` 调用公开 SDK；声明式原生 UI 不加载浏览器脚本，见 [声明式原生 UI 协议](/plugin-sdk/api/declarative-ui)。
+
+## 接入方式
+
+- **`window.OpenFic`（免安装）**：宿主在 iframe 脚本运行前注入并冻结该对象；**禁止硬编码 `sdk.js` 路径**。
+- **`@openfic/plugin-sdk`（可选）**：框架无关、零依赖，从仓库本地路径（`file:.../packages/plugin-sdk`）或 `npm pack` 安装（勿依赖公共 npm 发行包）。导出默认 `OpenFic`、具名 `OpenFic`、`getSDK()` 与完整类型。
+
+## 成员与方法
+
+| 成员 / 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `getSDK()` | `OpenFicSDK` | 模块导出函数，返回当前 SDK 实例。 |
+| `version` | `string`（只读） | 当前宿主注入的 SDK 版本（如 `"2.0.0"`）。 |
+| `ready` | `Promise<Context>`（只读） | 宿主初始化完成后解析为初始上下文；业务调用前应先 `await`。 |
+| `getContext()` | `Context \| undefined` | 同步获取当前上下文快照；`ready` 完成前可能为 `undefined`。 |
+| `call<T = Json>(method: string, params?: Record<string, unknown>)` | `Promise<T>` | 按方法名直接调用受能力校验的公开方法。 |
+| `on(event: string, listener: (data: Json, event: string) => void)` | `() => void` | 订阅事件，详情见 [事件与钩子](/plugin-sdk/api/events)。 |
+| `log(message: string, level?: "info" \| "warning" \| "error")` | `Promise<void>` | 写入插件日志，`level` 默认 `"info"`。 |
+
+## `Context` 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `pluginId` / `sdkVersion` / `slot` | `string` / `string` / `UIAction` | 插件 ID、SDK 版本与当前视图槽位。 |
+| `projectId` | `string \| null` | 当前项目 ID；未打开项目时为 `null`。 |
+| `chapterId?` / `noteId?` / `kind?` | `string` / `string` / `"chapter" \| "note"` | 当前编辑对象信息。 |
+| `language` / `theme` | `string` / `"light" \| "dark"` | 宿主语言与主题；`init` 时会同步到 `document.documentElement`。 |
+| `settings` / `capabilities` | `Record<string, Json>` / `string[]` | 插件当前配置与运行时已授予能力列表。 |
+| `viewport?` / `anchor?` | `{ width, height }` / `{ x, y, width, height }` | 视口尺寸与工具栏/状态栏触发锚点。 |
+| `selection?` / `menuTarget?` | `SelectionSnapshot` / `{ kind, ids, projectId }` | 选区或右键菜单目标上下文。 |
+
+## 能力与易误解边界
+
+- **超时限制**：所有桥接请求（经 `call` 或各命名空间）都会自动等待 `ready`，单次请求超过 **125 秒** 将抛出 `Plugin request timed out`。
+- **日志截断**：后端日志记录会将消息截断至 4000 字符；敏感信息切勿写入日志。
+- **能力校验**：`Context.capabilities` 反映已授予能力，不要猜测能力名，参见 [权限与能力声明](/plugin-sdk/permissions) 与 [低层 API 与目录](/plugin-sdk/api/api-client)。
+
+## 示例
+
+```ts
+import OpenFic from "@openfic/plugin-sdk";
+
+const ctx = await OpenFic.ready;
+await OpenFic.log(`插件 ${ctx.pluginId} 已就绪（主题：${ctx.theme}）`);
+```
+
+延伸阅读：[快速开始](/plugin-sdk/quickstart) · [Python 后端与契约边界](/plugin-sdk/api/backend-python)

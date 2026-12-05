@@ -1,0 +1,12 @@
+---
+title: "工作流 API"
+description: "为项目选择工作流提供方。"
+---
+
+`workflow.select()` 修改指定项目的工作流设置；传入 `null` 恢复默认。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `workflow.select(projectId: string, provider: string \| null)` | `Promise<Json>` | 为项目选择工作流提供方（支持传 `null`）；返回体内部字段不在此处保证。 |

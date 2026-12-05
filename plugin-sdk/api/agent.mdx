@@ -1,0 +1,15 @@
+---
+title: "Agent 会话 API"
+description: "查询内置工具和控制 Agent 会话。"
+---
+
+`agent.tools()` 返回内置工具，不会列出插件注册的工具。启动、发送和取消需要 `agent.invoke` 与 `sessions.write`。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `agent.tools()` | `Promise<{ name: string; description: string; access_level: string; inputSchema: Json }[]>` | 列出可用 Agent 工具定义及其 JSON Schema。 |
+| `agent.start(projectId: string, modelId: string, options?: Record<string, Json>)` | `Promise<Json>` | 启动 Agent 会话；返回体内部字段不在此处保证。 |
+| `agent.send(sessionId: string, message: string, options?: Record<string, Json>)` | `Promise<Json>` | 向已有会话发送消息；返回体内部字段不在此处保证。 |
+| `agent.cancel(sessionId: string)` | `Promise<Json>` | 取消指定会话；返回体内部字段不在此处保证。 |

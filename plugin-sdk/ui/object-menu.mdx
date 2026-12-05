@@ -1,0 +1,47 @@
+---
+title: "扩展对象右键菜单"
+description: "为章节、笔记和角色等对象添加右键菜单项。"
+---
+
+以下示例在章节上添加「复制章节 ID」。在清单声明 `ui`，并把示例视图加入 `views`。
+
+你可以为侧栏树或列表中的特定对象注入右键菜单项，共有 6 个对象插槽（文本选区菜单见 [添加选区菜单项](/plugin-sdk/editor/selection-menu)）：
+
+- `menu.character`（角色）
+- `menu.chapter`（章节）
+- `menu.volume`（卷）
+- `menu.note`（笔记）
+- `menu.note-category`（笔记分类）
+- `menu.world-info-entry`（世界书条目）
+
+清单配置同样要求 `renderer: "declarative"` 和 `presentation: "action"`：
+
+```json plugin.json（menu.chapter 片段）
+{
+  "id": "export-chapter-md",
+  "title": "复制章节 ID",
+  "slot": "menu.chapter",
+  "renderer": "declarative",
+  "presentation": "action",
+  "icon": "Copy",
+  "action": "menu.copy_id"
+}
+```
+
+点击菜单项时，宿主会把选中的目标列表放入 `params["context"]["menuTarget"]`（同时作为 `params["value"]`）并附带 `context.anchor`：
+
+```python main.py（读取 menuTarget）
+async def copy_chapter_id(context, params):
+    target = params["context"]["menuTarget"]  # {"kind": "menu.chapter", "ids": [...], "projectId": "..."}
+    joined = ", ".join(target["ids"])
+    return {
+        "effects": [
+            {"method": "ui.copy", "params": {"text": joined}},
+            {"method": "ui.toast", "params": {"text": f"已复制 {len(target['ids'])} 个章节 ID"}},
+        ]
+    }
+
+
+def register(host):
+    host.register_command("menu.copy_id", copy_chapter_id)
+```

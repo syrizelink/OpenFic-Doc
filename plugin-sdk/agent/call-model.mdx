@@ -1,0 +1,30 @@
+---
+title: "调用模型补全"
+description: "不创建 Agent 会话，运行一次文本生成。"
+---
+
+需要做一次轻量摘要、分类或润色而不想启动完整 Agent 会话时，声明 `"agent.models"` 后可直接调用模型补全（前端 `OpenFic.models.complete` 与 Python `context.models.complete` 均可用）：
+
+```ts panel/app.ts（需要 agent.models 与 ui）
+import OpenFic from "@openfic/plugin-sdk";
+
+async function draftOpening(modelId: string) {
+  await OpenFic.ready;
+  const reply = await OpenFic.models.complete(
+    [{ role: "user", content: "为一个在雨夜迷路的旅人写一句开场白。" }],
+    modelId,
+    { temperature: 0.4, max_tokens: 256 },
+  );
+  if (typeof reply.content === "string") {
+    await OpenFic.assistant.fill(reply.content);
+  }
+}
+```
+
+<Note>
+当调用发生在活跃 Agent 运行外部（如侧栏按钮或定时任务）时，必须显式传入用户已配置的 `modelId`；否则宿主会报错 `Choose a model or invoke from an active Agent run`。
+</Note>
+
+将 `draftOpening` 绑定到按钮点击。返回文本只会填入助手输入框，不发送消息。
+
+Python 侧额外提供 `await context.models.create(model_id, **options)`（获取 LangChain ChatModel）与 `await context.models.invoke(model, messages)`（带宿主重试策略调用）。

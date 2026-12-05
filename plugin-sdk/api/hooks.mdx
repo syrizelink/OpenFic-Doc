@@ -1,0 +1,12 @@
+---
+title: "Hook 预览 API"
+description: "在调试中查看 Hook 处理后的结果。"
+---
+
+`hooks.preview()` 不等同于注册 Hook。注册应在 Python 入口中通过 `host.register_hook()` 完成。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `hooks.preview(event: string, data: Record<string, Json>)` | `Promise<Json>` | 预览指定钩子事件的执行结果；返回体内部字段不在此处保证。 |

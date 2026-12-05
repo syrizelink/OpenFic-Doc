@@ -1,0 +1,49 @@
+---
+title: "宿主界面交互与导航（ui）"
+description: "通过 ui 命名空间执行路由导航、外链打开、轻提示、确认框、剪贴板、文件下载、页面上下文与视图刷新。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+`ui` 命名空间负责插件与宿主窗口之间的交互。本页覆盖提示、导航、工具与刷新方法；浮层打开、关闭与尺寸调整见 [浮层与视图窗口控制](/plugin-sdk/api/overlays)。
+
+## 方法签名
+
+| 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `ui.navigate(path: string)` | `Promise<void>` | 在宿主应用内导航到指定路由路径。 |
+| `ui.openExternal(url: string)` | `Promise<void>` | 在系统浏览器或外部标签页打开链接。 |
+| `ui.toast(text: string)` | `Promise<void>` | 弹出轻量非阻塞提示消息。 |
+| `ui.confirm(text: string)` | `Promise<boolean>` | 弹出确认对话框，返回用户是否确认。 |
+| `ui.copy(text: string)` | `Promise<void>` | 复制纯文本到系统剪贴板。 |
+| `ui.download(name: string, text: string, mime?: string)` | `Promise<void>` | 触发浏览器端文本文件下载。 |
+| `ui.context()` | `Promise<{ editor: EditorSnapshot \| null; pathname: string }>` | 查询当前宿主路由路径与编辑器快照。 |
+| `ui.invalidate(viewId?: string)` | `Promise<void>` | 使指定视图或当前视图失效，触发重新渲染。 |
+
+## 能力与易误解边界
+
+- **所需能力**：常规宿主交互需声明 `ui` 能力；详细规则见 [权限与能力声明](/plugin-sdk/permissions)。
+- **路由与外链区分**：`ui.navigate(path)` 仅用于应用内相对路由，`ui.openExternal(url)` 用于外部 `http(s)` 链接，不要混用。
+- **`ui.context()` 与 `getContext()` 不同**：`getContext()` 是同步读取插件初始化时的 `Context`；`ui.context()` 是异步向宿主实时查询当前 `pathname` 与 `editor`（不在编辑页时 `editor` 为 `null`）。
+- **`ui.invalidate(viewId?)`**：省略 `viewId` 刷新当前视图；传入 `viewId` 时必须是本插件在 `plugin.json` 的 `views` 中声明过的视图 ID，否则会报错。
+- **剪贴板与下载**：在隔离 iframe 中优先使用 `ui.copy()` / `ui.download()`，避免因 iframe 权限策略导致原生浏览器 API 被拒。
+
+## 示例
+
+```ts
+// plugin.json capabilities: ["ui"]
+const sdk = window.OpenFic;
+await sdk.ready;
+
+const { editor, pathname } = await sdk.ui.context();
+if (!editor) {
+  await sdk.ui.toast(`当前页面（${pathname}）没有打开编辑器`);
+  return;
+}
+if (await sdk.ui.confirm("复制当前章节正文？")) {
+  await sdk.ui.copy(editor.content);
+  await sdk.ui.toast("已复制到剪贴板");
+}
+```
+
+延伸阅读：[浮层与视图窗口控制](/plugin-sdk/api/overlays) · [UI 视图开发](/plugin-sdk/ui)

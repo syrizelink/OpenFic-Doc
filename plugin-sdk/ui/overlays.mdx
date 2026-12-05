@@ -1,0 +1,118 @@
+---
+title: "从工具栏打开浮层"
+sidebarTitle: "打开浮层"
+description: "在工具栏按钮附近打开浮层，并为浮层添加关闭动作。"
+keywords: ["OpenFic", "plugin-sdk", "app.overlay", "UIActionResult", "effects", "ui.openOverlay", "popover"]
+---
+
+下面的示例把一个快捷面板放在编辑器工具栏按钮旁。点击按钮后，宿主使用按钮坐标决定浮层位置。
+
+## 前置条件
+
+- 已了解 [声明式原生面板](/plugin-sdk/ui/declarative) 的 `render` / `action` 流程。
+- 使用 `app.overlay` 必须在 `plugin.json` 中同时声明 `"ui"` 和 `"ui.overlay"` 两项能力。
+
+## `app.overlay` 的三种形态
+
+| `presentation` | 行为与打开方式 | 适用场景 |
+| :--- | :--- | :--- |
+| `"dialog"` | 居中模态对话框（最大宽 640px），通过 `ui.openOverlay` 显式打开。 | 表单确认、生成预览、设置弹窗 |
+| `"popover"` | 锚定在触发控件旁的气泡层（宽 380px），**必须传入 `anchor`**。 | 工具栏快捷菜单、状态栏详情卡片 |
+| 省略（未设置） | 启用后即常驻挂载的浮动层；iframe 浮层通过 `OpenFic.ui.setOverlayBounds()` 控制坐标与尺寸。 | 悬浮工具条、自定义位置小组件 |
+
+`showCloseButton`（布尔值，默认显示关闭按钮，设为 `false` 可隐藏）仅支持在 `app.overlay` 的 `"dialog"` 或 `"popover"` 视图上配置。
+
+工具栏动作不能直接操作浏览器，应在 Python 返回值中声明宿主操作。具体规则见[声明式动作效果](/plugin-sdk/api/action-effects)。
+
+## 示例：点击工具栏按钮打开锚定浮层
+
+### 1. 在 `plugin.json` 声明按钮与浮层
+
+```json plugin.json
+{
+  "id": "quick-overlay-demo",
+  "name": "快捷浮层示例",
+  "version": "0.1.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "ui.overlay"],
+  "views": [
+    {
+      "id": "quick-trigger",
+      "title": "打开快捷面板",
+      "slot": "editor.toolbar",
+      "renderer": "declarative",
+      "presentation": "action",
+      "placement": "right-end",
+      "icon": "Sparkles",
+      "action": "overlay.open"
+    },
+    {
+      "id": "quick-panel",
+      "title": "快捷面板",
+      "slot": "app.overlay",
+      "renderer": "declarative",
+      "presentation": "popover",
+      "showCloseButton": true,
+      "render": "overlay.render",
+      "action": "overlay.action"
+    }
+  ]
+}
+```
+
+### 2. 在 `main.py` 传入锚点并处理关闭
+
+工具栏、状态栏与右键菜单点击时，宿主会自动把按钮矩形放入 `params["context"]["anchor"]`：
+
+```python main.py
+async def open_overlay(context, params):
+    anchor = params.get("context", {}).get("anchor")
+    if not anchor:
+        return {"effects": [{"method": "ui.toast", "params": {"text": "缺少锚点，无法打开气泡"}}]}
+    return {
+        "effects": [
+            {"method": "ui.openOverlay", "params": {"viewId": "quick-panel", "anchor": anchor}}
+        ]
+    }
+
+
+async def render_overlay(context, params):
+    return {
+        "tree": {
+            "type": "Box",
+            "props": {"gap": "2"},
+            "children": [
+                {"type": "Text", "children": "这是由工具栏锚定打开的浮层。"},
+                {"type": "Button", "props": {"onPress": "close"}, "children": "关闭"},
+            ],
+        }
+    }
+
+
+async def overlay_action(context, params):
+    if params["id"] == "close":
+        return {"effects": [{"method": "ui.closeOverlay"}]}
+    return {"effects": []}
+
+
+def register(host):
+    host.register_command("overlay.open", open_overlay)
+    host.register_command("overlay.render", render_overlay)
+    host.register_command("overlay.action", overlay_action)
+```
+
+<Info>
+浮层视图本身也可以用 `renderer: "iframe"`（把 `entry` 指向 HTML 页面）：点击工具栏声明式按钮触发 `ui.openOverlay` 后，iframe 页面内可直接调用 `OpenFic.ui.close()` 或 `OpenFic.ui.closeOverlay()` 关闭自己。若省略 `presentation` 使用常驻 iframe 浮层，则可在页面内调用 `OpenFic.ui.setOverlayBounds({ x, y, width, height })` 并监听 `ui.viewportChanged` 事件适配窗口大小。
+</Info>
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="工具栏、状态栏与菜单" icon="panel-bottom" href="/plugin-sdk/ui/editor-toolbar">
+    了解编辑器工具栏位置、状态栏展示协议、对象右键菜单与设置页。
+  </Card>
+  <Card title="宿主 UI 与声明式协议 API" icon="code" href="/plugin-sdk/api/ui">
+    查阅全部 24 个 Action Effect 方法与 `OpenFic.ui.*` 签名。
+  </Card>
+</Columns>

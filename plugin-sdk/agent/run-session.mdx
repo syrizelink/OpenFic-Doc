@@ -1,0 +1,19 @@
+---
+title: "从插件启动 Agent 会话"
+description: "使用用户选定的模型启动会话并发送消息。"
+---
+
+需要由插件发起、续写或取消 Agent 会话时，在 `plugin.json` 中同时声明 `"agent.invoke"` 与 `"sessions.write"`：
+
+把以下代码放在已有的异步 Python 处理器中；`project_id` 取自当前工作区，`model_id` 由用户选择。
+
+```python
+created = await context.agent.start(project_id, model_id)
+session_id = created["id"]
+await context.agent.send(session_id, "请整理第三章的人物关系冲突。")
+# 如需中断：await context.agent.cancel(session_id)
+```
+
+前端 iframe 也有同名的 `OpenFic.agent.start / send / cancel` 及 `OpenFic.agent.tools()`（列出宿主内置工具）。
+
+参见[Agent 会话 API](/plugin-sdk/api/agent)。

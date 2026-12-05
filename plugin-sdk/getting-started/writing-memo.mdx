@@ -1,0 +1,176 @@
+---
+title: "实战练习：写作便签插件"
+sidebarTitle: "实战：写作便签"
+description: "通过一个完整的 writing-memo 侧栏插件，练习声明 capabilities、读取当前项目信息、使用插件存储与宿主 Toast。"
+keywords: ["OpenFic", "plugin-sdk", "writing-memo", "projects.read", "storage", "ui.toast"]
+---
+
+本练习带你把最小 iframe 插件升级为一个实用的 `writing-memo`（写作便签）插件：根据当前打开的项目自动切换便签键名、读取项目标题，并在保存到插件存储后弹出宿主提示。
+
+## 前置条件
+
+- 已完成 [创建首个最小插件](/plugin-sdk/quickstart) 并能将插件导入 OpenFic。
+- 已了解 [校验与打包发布](/plugin-sdk/getting-started/check-and-pack) 中的 `openfic plugin check / pack`。
+
+## 目录结构与能力清单
+
+本插件仍然是纯前端 iframe 插件，无需 Python 入口：
+
+```text 目录结构
+writing-memo/
+├── plugin.json
+└── panel/
+    ├── index.html
+    └── app.js
+```
+
+用到的三项最小权限：
+
+- `projects.read`：调用 `OpenFic.data.projects()` 读取项目名称。
+- `storage`：调用 `OpenFic.storage.get / set` 按项目持久化便签文本。
+- `ui`：调用 `OpenFic.ui.toast()` 显示保存结果提示。
+
+## 分步实现
+
+<Steps>
+  <Step title="声明清单与所需权限">
+    创建 `writing-memo/plugin.json`，将三项能力写入 `capabilities`，并把 `panel` 声明为公开资源目录：
+
+    ```json writing-memo/plugin.json
+    {
+      "id": "writing-memo",
+      "name": "写作便签",
+      "version": "1.0.0",
+      "api_version": 1,
+      "description": "在扩展侧栏为当前项目保存写作便签。",
+      "resources": ["panel"],
+      "capabilities": ["ui", "storage", "projects.read"],
+      "views": [
+        {
+          "id": "memo",
+          "title": "写作便签",
+          "slot": "sidebar.extensions",
+          "renderer": "iframe",
+          "entry": "panel/index.html"
+        }
+      ]
+    }
+    ```
+  </Step>
+
+  <Step title="编写面板页面 panel/index.html">
+    创建 `writing-memo/panel/index.html`，初始将输入框和按钮置为禁用，等待宿主握手完成后再启用：
+
+    ```html writing-memo/panel/index.html
+    <!doctype html>
+    <html lang="zh-CN">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>写作便签</title>
+        <style>
+          :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
+          body { margin: 0; padding: 16px; line-height: 1.5; }
+          .card { max-width: 680px; display: grid; gap: 12px; }
+          .meta { font-size: 13px; opacity: 0.8; margin: 0; }
+          textarea { width: 100%; min-height: 180px; box-sizing: border-box; padding: 10px; font: inherit; }
+          .actions { display: flex; align-items: center; gap: 12px; }
+          button { padding: 6px 14px; font: inherit; cursor: pointer; }
+        </style>
+      </head>
+      <body>
+        <main class="card">
+          <h1>写作便签</h1>
+          <p id="context-info" class="meta">正在连接 OpenFic 宿主...</p>
+          <textarea id="memo-input" placeholder="记录灵感、大纲提醒或待修改事项..." disabled></textarea>
+          <div class="actions">
+            <button id="save-btn" type="button" disabled>保存便签</button>
+            <span id="status-text" class="meta"></span>
+          </div>
+        </main>
+        <script src="./app.js"></script>
+      </body>
+    </html>
+    ```
+  </Step>
+
+  <Step title="编写数据读写逻辑 panel/app.js">
+    创建 `writing-memo/panel/app.js`。当用户从某个项目进入侧栏时，`context.projectId` 会带上该项目 ID；从无项目页面进入时为 `null`，脚本自动回退到 `memo:global`：
+
+    ```javascript writing-memo/panel/app.js
+    const contextInfo = document.getElementById("context-info");
+    const memoInput = document.getElementById("memo-input");
+    const saveButton = document.getElementById("save-btn");
+    const statusText = document.getElementById("status-text");
+
+    let storageKey = "memo:global";
+
+    function keyForProject(projectId) {
+      return projectId ? `memo:project:${projectId}` : "memo:global";
+    }
+
+    async function loadMemo(context) {
+      storageKey = keyForProject(context.projectId);
+
+      const projects = await window.OpenFic.data.projects();
+      const active = projects.find((item) => item.id === context.projectId);
+      contextInfo.textContent = active
+        ? `当前项目：${active.title}（主题：${context.theme}）`
+        : `全局便签（共 ${projects.length} 个项目，主题：${context.theme}）`;
+
+      const saved = await window.OpenFic.storage.get(storageKey, "");
+      memoInput.value = typeof saved === "string" ? saved : "";
+      memoInput.disabled = false;
+      saveButton.disabled = false;
+      statusText.textContent = saved ? "已加载上次保存的内容" : "尚未保存内容";
+    }
+
+    async function saveMemo() {
+      saveButton.disabled = true;
+      statusText.textContent = "正在保存...";
+      try {
+        await window.OpenFic.storage.set(storageKey, memoInput.value);
+        statusText.textContent = "已保存到插件存储";
+        await window.OpenFic.ui.toast("写作便签已保存");
+      } catch (error) {
+        statusText.textContent = `保存失败：${error instanceof Error ? error.message : String(error)}`;
+      } finally {
+        saveButton.disabled = false;
+      }
+    }
+
+    saveButton.addEventListener("click", () => void saveMemo());
+
+    window.OpenFic.ready
+      .then((context) => loadMemo(context))
+      .catch((error) => {
+        contextInfo.textContent = `初始化失败：${error instanceof Error ? error.message : String(error)}`;
+      });
+    ```
+  </Step>
+
+  <Step title="校验、打包并在宿主中验证">
+    在 `writing-memo/` 所在父目录运行：
+
+    ```bash 校验并打包
+    openfic plugin check ./writing-memo
+    openfic plugin pack ./writing-memo --output ./dist/writing-memo-1.0.0.zip
+    ```
+
+    导入 `writing-memo-1.0.0.zip` 并启用后，按顺序检查三个验证点：
+    1. 打开一个小说项目再点击左侧「写作便签」，地址会携带 `?projectId=...`，面板上方显示该项目标题。
+    2. 输入文本并点击「保存便签」，宿主右上角弹出「写作便签已保存」提示。
+    3. 切换到另一个页面再返回，刚才写入的文本依然保留；切换到另一个项目时便签互相独立。
+  </Step>
+</Steps>
+
+## 下一步
+
+<Columns cols={2}>
+  <Card title="界面与视图开发" icon="layout-panel-left" href="/plugin-sdk/ui">
+    对比 iframe 与声明式原生 UI，把插件扩展到工具栏、状态栏和浮层。
+  </Card>
+  <Card title="读写活动编辑器" icon="text-cursor-input" href="/plugin-sdk/editor">
+    进一步读取当前打开的章节内容，或在用户确认后安全写回正文。
+  </Card>
+</Columns>

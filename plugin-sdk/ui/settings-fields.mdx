@@ -1,0 +1,23 @@
+---
+title: "定义插件设置项"
+description: "在清单中声明可编辑的配置字段。"
+---
+
+需要让用户调整行为时，在根 `plugin.json` 中添加 `settings`。下面是一个字段片段，合并到清单根对象：
+
+```json
+{
+  "settings": [
+    {
+      "key": "targetWords",
+      "label": "目标字数",
+      "type": "integer",
+      "default": 1200,
+      "minimum": 100,
+      "maximum": 20000
+    }
+  ]
+}
+```
+
+支持 `string`、`boolean`、`integer`、`number`、`json` 和 `select`；默认值必须符合类型。下拉项用 `options: [{ "value": "compact", "label": "紧凑" }]`，默认值应是其中的一个 `value`。普通选项在 iframe 的 `(await OpenFic.ready).settings` 中读取；密钥请用[专门的密钥接口](/plugin-sdk/data/secrets)，不要写入清单的默认值。

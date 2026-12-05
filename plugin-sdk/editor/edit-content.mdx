@@ -1,0 +1,65 @@
+---
+title: "修改当前正文"
+description: "在用户确认后核对编辑器快照，再替换选中的文字。"
+---
+
+在章节中选中要修改的内容后，可以通过 `editor.replaceSelection()` 替换文字。声明 `editor.read`、`editor.write` 和 `ui`。
+
+## 确认后重新读取快照
+
+`ui.confirm()` 等待用户点击期间，用户可能切换章节、手动编辑文本，或者后台 Agent 锁定了当前文档。写入前**务必在确认后再次调用 `editor.read()`**，核对文档标识、正文、选区与锁定状态均未漂移后再写入：
+
+```javascript panel/app.js（需声明 ["ui", "editor.read", "editor.write"]）
+function normalizeQuotes(text) {
+  return text.replace(/"([^"\n]+)"/g, "“$1”");
+}
+
+async function replaceSelectedQuotesSafely() {
+  await window.OpenFic.ready;
+  const { editor: before } = await window.OpenFic.ui.context();
+  if (!before || before.kind !== "chapter") {
+    await window.OpenFic.ui.toast("请先打开章节编辑器");
+    return;
+  }
+  if (before.locked || !before.selection.text.trim()) {
+    await window.OpenFic.ui.toast(before.locked ? "编辑器已锁定" : "请先选中文本");
+    return;
+  }
+
+  const nextText = normalizeQuotes(before.selection.text);
+  if (nextText === before.selection.text) {
+    await window.OpenFic.ui.toast("选区中没有需要替换的直引号");
+    return;
+  }
+
+  const ok = await window.OpenFic.ui.confirm(`确认将选中的 ${before.selection.text.length} 个字符替换为中文引号？`);
+  if (!ok) return;
+
+  // 确认后重读，防止文档切换、修改或被锁定
+  const latest = await window.OpenFic.editor.read().catch(() => null);
+  const unchanged =
+    latest &&
+    !latest.locked &&
+    latest.kind === before.kind &&
+    latest.id === before.id &&
+    latest.projectId === before.projectId &&
+    latest.content === before.content &&
+    latest.selection.from === before.selection.from &&
+    latest.selection.to === before.selection.to &&
+    latest.selection.text === before.selection.text;
+
+  if (!unchanged) {
+    await window.OpenFic.ui.toast("文档状态在确认期间已变化，已取消写入");
+    return;
+  }
+
+  await window.OpenFic.editor.replaceSelection(nextText);
+  await window.OpenFic.ui.toast("已替换选中文本");
+}
+```
+
+<Note>
+请将写回函数绑定在用户显式点击的按钮上，不要在页面加载时自动修改正文。目标为笔记编辑器时，改为校验 `latest.content === before.content` 后计算整篇文本并调用 `editor.setContent()`。
+</Note>
+
+接口签名和笔记编辑器的支持范围参见[活动编辑器 API](/plugin-sdk/api/editor)。

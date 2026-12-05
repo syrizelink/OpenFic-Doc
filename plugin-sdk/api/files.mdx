@@ -1,0 +1,15 @@
+---
+title: "插件文件 API"
+description: "管理插件数据目录中的 UTF-8 文本文件。"
+---
+
+文件保存在当前插件的数据目录中，不是插件包目录。使用相对路径。所有文件操作需要 `files`。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `files.read(name: string)` | `Promise<string>` | 读取插件文本文件。 |
+| `files.write(name: string, text: string)` | `Promise<void>` | 写入插件文本文件。 |
+| `files.delete(name: string)` | `Promise<void>` | 删除插件文件。 |
+| `files.list(name?: string)` | `Promise<string[]>` | 列出插件文件列表。 |

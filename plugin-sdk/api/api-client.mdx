@@ -1,0 +1,58 @@
+---
+title: "低层请求与能力目录（api）"
+description: "通过 api.request 发起通用业务接口请求，通过 api.catalogue 查询运行时能力、OpenAPI 与 UI 元数据。"
+---
+
+[← 返回 API 参考索引](/plugin-sdk/reference)
+
+`api` 命名空间用于访问标准 `resource` 封装之外的后端业务接口，并在运行时自省当前宿主支持的能力、事件、操作清单与声明式 UI 组件目录。
+
+## 方法签名
+
+| 签名 | 返回值 | 说明 |
+| --- | --- | --- |
+| `api.request<T = Json>(method: string, path: string, options?: RequestOptions)` | `Promise<T>` | 经宿主网关发起业务 API 请求。 |
+| `api.catalogue()` | `Promise<SDKCatalogue>` | 获取当前宿主的运行时能力与 UI 元数据目录。 |
+
+## 关键类型
+
+```ts
+interface RequestOptions {
+  json?: Json;
+  query?: Record<string, string | number | boolean | undefined>;
+  form?: Record<string, string | number>;
+  files?: { field: string; name: string; mime?: string; base64: string }[];
+}
+
+interface SDKCatalogue {
+  version: string;
+  capabilities: string[];
+  slots: UIAction[];
+  events: string[];
+  ui: UICatalogue; // 含 lucideIcons、radix、project、aliases 等
+  openapi: Json;
+  operations: { path: string; methods: string[]; capability: string; summary: string }[];
+}
+```
+
+## 能力与易误解边界
+
+- **路径与权限**：`api.request` 访问的是宿主内部业务 API 路径（例如 `/projects`），而非外部 URL（外网请求请使用 [HTTP 请求](/plugin-sdk/api/http)）。每个路径+方法对应的能力以 `api.catalogue().operations[].capability` 与 [权限与能力声明](/plugin-sdk/permissions) 为准。
+- **文件上传编码**：`options.files` 使用 Base64 字符串传参，不能直接传浏览器 `File` / `Blob` 对象。
+- **目录字段稳定性**：除 `ui`（组件属性与能力查询）与 `ui.lucideIcons`（已安装图标名）及核心元数据外，不要硬编码 `openapi` 或未文档化的内部细节。
+- **优先使用高层封装**：对项目、章节、卷、笔记、角色执行常规增删改查时，优先使用 [标准资源 CRUD](/plugin-sdk/api/resources)。
+
+## 示例
+
+```ts
+const sdk = window.OpenFic;
+await sdk.ready;
+
+const catalogue = await sdk.api.catalogue();
+const hasSparkles = catalogue.ui.lucideIcons.includes("Sparkles");
+const projects = await sdk.api.request<Json>("GET", "/projects", {
+  query: { limit: 20 },
+});
+```
+
+延伸阅读：[权限与能力声明](/plugin-sdk/permissions) · [标准资源 CRUD](/plugin-sdk/api/resources)

@@ -1,0 +1,78 @@
+---
+title: "添加选区菜单项"
+description: "将用户选中的文本引用到当前项目的 Agent 输入框。"
+---
+
+在选区菜单中添加一个动作，将文本作为引用填入 Agent 输入框。动作不会代替用户发送消息。
+
+## 注册 `menu.selection` 选区动作
+
+当用户划选文本（`"selection"`）或对选区点击右键（`"contextmenu"`）时，宿主会展示匹配 `selectionSources` 的 `menu.selection` 声明式动作。
+
+### 1. 编写 `plugin.json`
+
+`selectionTriggers` 与 `selectionSources` 都不可为空，`renderer` 必须为 `"declarative"`，`presentation` 必须为 `"action"`：
+
+```json plugin.json
+{
+  "id": "selection-quote",
+  "name": "选区润色引用",
+  "version": "1.0.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "selection.read"],
+  "views": [
+    {
+      "id": "quote-polish",
+      "title": "发送给 Agent 润色",
+      "slot": "menu.selection",
+      "renderer": "declarative",
+      "presentation": "action",
+      "icon": "Quote",
+      "action": "selection.quote",
+      "selectionTriggers": ["selection", "contextmenu"],
+      "selectionSources": ["chapter", "note", "agent-message"]
+    }
+  ]
+}
+```
+
+### 2. 读取选区并触发 `assistant.quote`
+
+动作处理器从 `params["context"]["selection"]` 获取 `SelectionSnapshot`。如果 `target` 存在，即可返回 `assistant.quote` 副作用把选区和指令注入右侧 Agent 对话；否则降级提示用户：
+
+```python main.py
+async def quote_to_agent(context, params):
+    selection = params.get("context", {}).get("selection")
+    if not isinstance(selection, dict) or not selection.get("text"):
+        return {"effects": [{"method": "ui.toast", "params": {"text": "没有可用选区"}}]}
+
+    if not selection.get("target"):
+        length = len(selection["text"])
+        return {
+            "effects": [
+                {"method": "ui.toast", "params": {"text": f"已选中 {length} 字；请先打开对应项目的 Agent 对话"}}
+            ]
+        }
+
+    return {
+        "effects": [
+            {
+                "method": "assistant.quote",
+                "params": {"prompt": "请在不改变原意的前提下润色下面这段描写，使其更有画面感："},
+            }
+        ]
+    }
+
+
+def register(host):
+    host.register_command("selection.quote", quote_to_agent)
+```
+
+## 使用 `assistant.quote` 的边界
+
+- **仅在声明式 Effects 可用**：`assistant.quote` 通过 `UIActionResult.effects` 执行（浏览器 `OpenFic.assistant` 只暴露 `fill`），且要求同时声明 `ui` 和 `selection.read`。
+- **长度上限**：`prompt` 必须为字符串且不超过 `4000` 字符；宿主生成的引用标签总长度不超过 `48000` 字符，超出将报错 `Selection is too large to quote`。
+- **插件启用要求**：用户提交含插件引用的消息时，宿主 `expand_quotes` 会校验元数据中 `pluginId` 对应插件仍处于启用激活状态，否则会拒绝展开并提示 `Quote plugin is unavailable: <pluginId>`。
+
+接口细节参见[文本选区 API](/plugin-sdk/api/selection)。

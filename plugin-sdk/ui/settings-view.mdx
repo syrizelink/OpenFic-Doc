@@ -1,0 +1,23 @@
+---
+title: "添加插件设置页"
+description: "为超出清单表单能力的交互提供自定义设置视图。"
+---
+
+当 `plugin.json` 的 `settings` 表单不足以表达复杂配置（例如 OAuth 授权按钮或测试连接）时，可注册 `slot: "settings"` 视图。它同时支持 `iframe` 和 `declarative`：
+
+- 必须同时提供非空 `title` 和 `icon`（支持 Lucide 图标名，或 `.png`/`.jpg`/`.jpeg`/`.webp`/`.svg` 包内图片路径）。
+- 不能设置 `presentation` 字段。
+例如，给一个已有 iframe 入口的插件添加以下视图，并在清单中声明 `ui`。入口文件需位于 `resources` 声明的目录内。
+
+```json
+{
+  "id": "preferences",
+  "title": "连接设置",
+  "slot": "settings",
+  "renderer": "iframe",
+  "entry": "panel/index.html",
+  "icon": "Settings"
+}
+```
+
+如果只需让用户设置文本或开关，可直接在[清单](/plugin-sdk/manifest)的 `settings` 数组中声明字段，无需新建视图。

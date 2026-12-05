@@ -1,0 +1,12 @@
+---
+title: "模型补全 API"
+description: "调用已配置模型的对话补全接口。"
+---
+
+需要 `agent.models`。为了获得可预期的路由，由用户选择模型并传入模型 ID；只在用户发起操作时调用。
+
+## 方法
+
+| 方法 | 返回值 | 说明 |
+| --- | --- | --- |
+| `models.complete(messages: ChatMessage[], modelId?: string, options?: { temperature?: number; max_tokens?: number; top_p?: number })` | `Promise<ChatMessage>` | 发起对话补全。`ChatMessage` 包含 `role`（`"system" \| "user" \| "assistant" \| "tool"`）、`content`（`string \| Json[]`）以及可选 `tool_call_id`、`tool_calls`。 |
