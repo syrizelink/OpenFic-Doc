@@ -59,7 +59,7 @@ async function replaceSelectedQuotesSafely() {
 ```
 
 <Note>
-请将写回函数绑定在用户显式点击的按钮上，不要在页面加载时自动修改正文。目标为笔记编辑器时，改为校验 `latest.content === before.content` 后计算整篇文本并调用 `editor.setContent()`。
+请将写回函数绑定在用户显式点击的按钮上，不要在页面加载时自动修改正文。笔记不支持 `replaceSelection()`。只有明确要替换整篇笔记时才使用 `editor.setContent()`，并在写入前重新核对文档与内容。`selection.from` 和 `selection.to` 不是 Markdown 的字符串索引。
 </Note>
 
 接口签名和笔记编辑器的支持范围参见[活动编辑器 API](/plugin-sdk/api/editor)。

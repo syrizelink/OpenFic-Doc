@@ -5,13 +5,13 @@ description: "通过 selection.read 读取跨编辑器、角色卡、世界书�
 
 [← 返回 API 参考索引](/plugin-sdk/reference)
 
-与仅限正文的 `editor.read()` 不同，`selection` 面向全应用范围的文本选中上下文，常与 `menu.selection` 动作及锚定浮层配合使用。
+`selection.read()` 读取当前插件视图收到的选区上下文。它可来自编辑区、角色、世界书或 Agent 会话，不会主动查询其他视图的实时选区。
 
 ## 方法签名
 
 | 签名 | 返回值 | 说明 |
 | --- | --- | --- |
-| `selection.read()` | `Promise<SelectionSnapshot \| null>` | 读取当前全局选区快照；无选区时返回 `null`。 |
+| `selection.read()` | `Promise<SelectionSnapshot \| null>` | 读取当前视图收到的选区快照；没有选区上下文时返回 `null`。 |
 
 ## `SelectionSnapshot` 结构
 
@@ -30,9 +30,9 @@ interface SelectionSnapshot {
 
 ## 能力与易误解边界
 
-- **权限校验**：受宿主能力校验，具体能力项请查阅 [权限与能力声明](/plugin-sdk/permissions)。
-- **空选区返回 `null`**：未选中任何文本时返回 `null`，调用方务必判空，不要假定始终返回对象。
-- **来源不一定是编辑器**：`source.kind` 有 6 种取值（章节、笔记、角色、世界书、Agent 消息、Agent 输入框）。只有当 `source.kind` 为 `"chapter"` 或 `"note"` 且当前编辑器已打开时，才可配合 `editor.replaceSelection()` 写回。
+- **权限**：声明 `selection.read`。如果还要打开锚定浮层，额外声明 `ui` 与 `ui.overlay`。
+- **空选区返回 `null`**：如果宿主没有向当前视图传入选区，即使用户在其他区域选中了文字，也可能返回 `null`。
+- **选区快照只供读取**：`source` 表示文字来自哪里，不是写回地址。`editor.replaceSelection()` 只对活动章节有效。需要写回时，请重新通过 `editor.read()` 核对章节与选区；笔记不支持局部替换。
 - **与 `menu.selection` 及浮层联动**：`bounds` 可直接作为 `anchor` 传给 [浮层控制 `ui.openOverlay()`](/plugin-sdk/api/overlays)；在 `menu.selection` 视图中，初始选区也会出现在 `Context.selection` 中，并可通过清单中的 `selectionTriggers`（`"selection" | "contextmenu"`）与 `selectionSources` 过滤触发来源。
 
 ## 示例
@@ -43,7 +43,6 @@ await sdk.ready;
 
 const sel = await sdk.selection.read();
 if (sel && sel.text.trim()) {
-  await sdk.log(`来自 ${sel.source.kind} 的选区：${sel.text.slice(0, 30)}`);
   await sdk.ui.openOverlay("lookup-popover", sel.bounds);
 }
 ```

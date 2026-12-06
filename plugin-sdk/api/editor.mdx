@@ -9,16 +9,18 @@ description: "读取当前章节或笔记快照、修改正文与选区、控制
 
 ## 方法签名
 
-| 签名 | 返回值 | 说明 |
+| 签名 | 章节编辑器 | 笔记编辑器 |
 | --- | --- | --- |
-| `editor.read()` | `Promise<EditorSnapshot>` | 读取当前编辑器内容、选区与锁定状态。 |
-| `editor.insert(text: string)` | `Promise<EditorSnapshot>` | 在当前光标处插入文本，返回更新后快照。 |
-| `editor.replaceSelection(text: string)` | `Promise<EditorSnapshot>` | 替换当前选中文本，返回更新后快照。 |
-| `editor.setContent(text: string)` | `Promise<EditorSnapshot>` | 覆写整篇内容，返回更新后快照。 |
-| `editor.setSelection(from: number, to: number)` | `Promise<EditorSnapshot>` | 设置选区起止字符偏移，返回更新后快照。 |
-| `editor.focus()` | `Promise<void>` | 使编辑器获得焦点。 |
-| `editor.save()` | `Promise<void>` | 触发编辑器保存。 |
-| `editor.undo()` / `editor.redo()` | `Promise<void>` | 执行一次撤销或重做。 |
+| `editor.read()` | 返回 `EditorSnapshot`。 | 返回 `EditorSnapshot`，其中 `content` 为 Markdown。 |
+| `editor.insert(text: string)` | 在光标处插入；存在选区时替换选区。返回更新后的快照。 | 将文本追加到 Markdown 末尾，不使用光标或选区；运行时返回 `null`。 |
+| `editor.replaceSelection(text: string)` | 用非空文本替换选区，返回更新后的快照。传入空字符串不会删除选区。 | 不支持。 |
+| `editor.setContent(text: string)` | 替换全文，返回更新后的快照。 | 替换整篇 Markdown；运行时返回 `null`。 |
+| `editor.setSelection(from: number, to: number)` | 按编辑器文档位置设置选区，返回更新后的快照。 | 不支持。 |
+| `editor.focus()` | 聚焦编辑器。 | 不支持。 |
+| `editor.save()` | 触发保存。 | 触发保存。 |
+| `editor.undo()` / `editor.redo()` | 撤销或重做。 | 不支持。 |
+
+SDK 类型声明将 `insert()` 和 `setContent()` 标注为返回快照，但笔记编辑器实际返回 `null`。需要更新后的内容时，请另行调用 `editor.read()`。不支持的调用会抛出错误。
 
 ## `EditorSnapshot` 结构
 
@@ -36,28 +38,36 @@ interface EditorSnapshot {
 
 ## 能力与易误解边界
 
-- **所需能力**：读取通常需 `editor.read`，修改正文/选区需 `editor.write`；完整权限映射见 [权限与能力声明](/plugin-sdk/permissions)。
+- **所需能力**：`editor.read()` 需要 `editor.read`，其余 `editor.*` 调用需要 `editor.write`；完整权限映射见 [权限与能力声明](/plugin-sdk/permissions)。
+- **选区位置**：`selection.from` 和 `selection.to` 是 ProseMirror 文档位置，不是 `content` 的字符串索引。不要用它们切割笔记的 Markdown 或章节的纯文本。
 - **写入前必查 `locked`**：编辑器处于锁定或生成中状态时 `snapshot.locked === true`，不应强行写入。
 - **异步弹窗后的竞态防覆盖**：在 `ui.confirm()` 或网络/模型调用之后写回前，务必再次 `editor.read()`，校验 `id`、`kind`、`locked`、`content` 与 `selection.from/to` 未变化，避免写错章节或覆盖用户刚输入的内容。
 - **无活动编辑器时不可用**：如果当前页面未打开章节或笔记，可先用 `ui.context()` 检查 `editor` 是否为 `null`；跨区域选区读取请改用 [全局选区](/plugin-sdk/api/selection)。
 
-## 示例
+## 示例：清理章节选区的首尾空白
+
+将函数绑定到插件内的按钮。示例需要 `editor.read`、`editor.write` 和 `ui`。
 
 ```ts
-// plugin.json capabilities: ["editor.read", "editor.write", "ui"]
-const sdk = window.OpenFic;
-await sdk.ready;
+async function trimChapterSelection() {
+  const sdk = window.OpenFic;
+  await sdk.ready;
+  const before = await sdk.editor.read().catch(() => null);
+  if (!before || before.kind !== "chapter" || before.locked) return;
 
-const before = await sdk.editor.read();
-if (!before.locked && before.selection.text) {
+  const replacement = before.selection.text.trim();
+  if (!replacement || replacement === before.selection.text) return;
   if (!(await sdk.ui.confirm("清理选中文本首尾空白？"))) return;
-  const now = await sdk.editor.read();
-  if (now.id !== before.id || now.kind !== before.kind || now.locked ||
+
+  const now = await sdk.editor.read().catch(() => null);
+  if (!now || now.kind !== "chapter" || now.locked ||
+      now.id !== before.id || now.projectId !== before.projectId ||
       now.content !== before.content ||
       now.selection.from !== before.selection.from ||
-      now.selection.to !== before.selection.to) return;
-  await sdk.editor.replaceSelection(now.selection.text.trim());
-  await sdk.editor.focus();
+      now.selection.to !== before.selection.to ||
+      now.selection.text !== before.selection.text) return;
+
+  await sdk.editor.replaceSelection(replacement);
 }
 ```
 
