@@ -12,9 +12,9 @@
     "dark": "/images/dark.svg"
   },
   "navigation": {
-    "tabs": [
+    "dropdowns": [
       {
-        "tab": "使用文档",
+        "dropdown": "使用文档",
         "icon": "book-open",
         "groups": [
           {
@@ -52,7 +52,7 @@
         ]
       },
       {
-        "tab": "插件开发",
+        "dropdown": "插件开发",
         "icon": "puzzle-piece",
         "groups": [
           {
