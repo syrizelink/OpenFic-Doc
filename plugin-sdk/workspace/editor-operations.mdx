@@ -1,0 +1,106 @@
+---
+title: "编辑器读写与选区"
+sidebarTitle: "编辑器读写与选区"
+---
+
+插件可以通过宿主提供的 `editor.*` 和 `selection.read` 接口读取或修改当前打开的章节与笔记内容，也可以获取跨区域的文本选区快照。声明式视图通过 `effects` 调用这些方法，Iframe 视图则通过 `window.OpenFic.editor` 与 `window.OpenFic.selection` 调用。
+
+## 读取编辑器快照
+
+调用 `editor.read` 需要声明 `editor.read` 权限。当工作区当前没有打开章节或笔记编辑器时，宿主会抛出 `No editor is currently open`。
+
+### EditorSnapshot 字段
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `kind` | `"chapter" \| "note"` | 当前活动编辑器类型。 |
+| `id` | `string` | 章节或笔记 ID。 |
+| `projectId` | `string` | 所属项目 ID。 |
+| `title` | `string` | 文档标题。 |
+| `content` | `string` | 当前正文内容；传入 `summary: true` 时改为返回 `contentLength`。 |
+| `selection` | `object` | 含 `from`、`to` 偏移、`text`、从 `1` 开始计数的 `start` / `end` 行列坐标 `{ line, column }` 以及 `characterCount`（按 Unicode 码点计数）。 |
+| `locked` | `boolean` | 编辑器是否被 Agent 协作锁锁定。 |
+| `mode` | `"edit" \| "source" \| "read"` | 仅笔记编辑器返回，表示当前 Markdown 编辑模式。 |
+
+当仅需要元数据而不想传输整篇正文时，可传入 `{"summary": true}`：返回值会省略 `content`，提供 `contentLength`，并将 `selection.text` 截断为前 `1000` 个字符。
+
+## 编辑与控制方法
+
+所有修改类操作都要求声明 `editor.write` 权限。如果编辑器处于 Agent 锁定状态，除 `editor.setMode` 外的操作均会被拒绝。章节编辑器和笔记编辑器支持的方法范围有所不同：
+
+| 方法 | 参数 | 章节编辑器 | 笔记编辑器 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `editor.read` | `summary?` | 支持 | 支持 | 读取当前快照或摘要（需 `editor.read`）。 |
+| `editor.insert` | `text` | 支持 | 支持 | 在当前光标处插入文本。章节编辑器中含换行时会转换为 HTML 段落；笔记编辑器追加或插入 Markdown。 |
+| `editor.replaceSelection` | `text` | 支持 | 不支持 | 替换当前选区文本。 |
+| `editor.setContent` | `text` | 支持 | 支持 | 替换全文内容，受编辑器内容长度上限约束。 |
+| `editor.setSelection` | `from`, `to` | 支持 | 不支持 | 设置 ProseMirror 文档选区偏移。 |
+| `editor.focus` | 无 | 支持 | 不支持 | 聚焦编辑器。 |
+| `editor.save` | 无 | 支持 | 支持 | 立即触发保存。 |
+| `editor.undo` / `editor.redo` | 无 | 支持 | 不支持 | 执行撤销或重做。 |
+| `editor.setMode` | `mode` | 不支持 | 支持 | 切换笔记编辑模式（`"edit"` / `"source"` / `"read"`），锁定时仍可调用。 |
+
+<Note>
+  笔记处于 `isLocked`（用户手动锁定）或 `read`（只读）模式时，调用 `save`、`setContent` 和 `insert` 也会抛出错误。调用修改类操作前建议先通过 `editor.read` 检查 `locked` 与 `mode`。
+</Note>
+
+### 编辑器事件
+
+只要任意已启用插件声明了 `editor.read`，前端宿主就会在本地派发 `editor.open`、`editor.change`、`editor.selection` 和 `editor.close` 事件。需要在后端拦截并改写编辑内容时，请使用 `editor.change` 钩子，具体防抖与回写规则见 [事件系统与状态同步](/plugin-sdk/fundamentals/events-and-sync#编辑器变更钩子)。
+
+## 读取跨区域选区
+
+调用 `selection.read` 或注册 `menu.selection` 视图需要声明 `selection.read` 权限。它不仅支持正文编辑器，还可以读取角色、世界书、Agent 消息和输入框中当前选中的文本。
+
+### SelectionSnapshot 结构
+
+| 字段 | 说明 |
+| :--- | :--- |
+| `text` | 选中的纯文本（空白选区返回 `null`）。 |
+| `source.kind` | 来源类型：`chapter`、`note`、`character`、`world-info`、`agent-message` 或 `agent-input`。 |
+| `source.id` / `source.projectId` | 可选，标识来源实体和所属项目。 |
+| `bounds` | 选区在屏幕上的包围盒 `{ x, y, width, height }`。 |
+| `range` | 可选，从 `1` 开始计数的 `start` / `end` 行列坐标与 `characterCount`。 |
+| `target` | 可选，当右侧会话栏处于激活状态且项目匹配时，包含 `{ projectId, tabId, taskId }`，供引用操作定位目标对话。 |
+
+当 `source.kind === "agent-message"` 时，`source` 还会附带消息元信息：`role`（`user` / `assistant` / `tool` / `system`）、`messageType`、`toolName`，以及子代理场景下的 `subagent`（`childRunId`、`childThreadId`、`agentKey`、`agentNumber`）。
+
+## 调用示例
+
+<Tabs>
+  <Tab title="声明式 effects">
+    ```python main.py
+    async def action(context, params):
+        if params["id"] == "wrap_quote":
+            return {
+                "effects": [{"method": "editor.read"}],
+                "next": "apply_wrap",
+            }
+        if params["id"] == "apply_wrap":
+            snapshot = (params.get("value") or [None])[0] or {}
+            selected = (snapshot.get("selection") or {}).get("text") or ""
+            if not selected:
+                return {"effects": [{"method": "ui.toast", "params": {"text": "请先选中一段文本"}}]}
+            return {
+                "effects": [
+                    {
+                        "method": "editor.replaceSelection",
+                        "params": {"text": f"「{selected}」"},
+                    }
+                ]
+            }
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const snapshot = await OpenFic.editor.read();
+    if (!snapshot.locked && snapshot.kind === "chapter") {
+      await OpenFic.editor.insert("\n\n");
+      await OpenFic.editor.save();
+    }
+    ```
+  </Tab>
+</Tabs>

@@ -83,6 +83,15 @@
               "plugin-sdk/ui/iframe-and-sdk",
               "plugin-sdk/ui/slots-and-overlays"
             ]
+          },
+          {
+            "group": "编辑器与工作区",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/workspace/editor-operations",
+              "plugin-sdk/workspace/tabs-and-navigation",
+              "plugin-sdk/workspace/assistant-integration"
+            ]
           }
         ]
       }
