@@ -19,35 +19,10 @@ OpenFic 插件系统允许你在不修改主程序代码的情况下扩展应用
 
 插件运行在宿主提供的受控环境中，不直接持有数据库会话。所有数据读写、界面操作和网络请求都会经过宿主校验。
 
-```mermaid
-flowchart LR
-  subgraph Pkg["插件包"]
-    M["plugin.json"]
-    P["Python entry"]
-    R["静态资源 resources"]
-  end
-
-  subgraph Backend["后端宿主"]
-    H["PluginHost"]
-    C["PluginContext"]
-    G["BusinessAPI"]
-    S["隔离服务"]
-  end
-
-  subgraph Frontend["前端宿主"]
-    D["DeclarativeView"]
-    I["IframeView"]
-  end
-
-  M --> H
-  P --> H
-  R --> I
-  H --> C
-  C --> G
-  C --> S
-  C <-->|"render / action / status"| D
-  C <-->|"postMessage RPC"| I
-```
+<Frame>
+  <img className="block dark:hidden" src="/images/plugin-sdk/architecture-light.png" alt="OpenFic 插件系统运行架构" />
+  <img className="hidden dark:block" src="/images/plugin-sdk/architecture-dark.png" alt="OpenFic 插件系统运行架构" />
+</Frame>
 
 各组件的职责如下：
 
@@ -82,7 +57,7 @@ OpenFic 提供 13 个界面插槽，对应应用中的不同挂载位置：
 
 | 区域 | 插槽 | 支持的模式 | 用途 |
 | :--- | :--- | :--- | :--- |
-| 侧边栏与设置 | `sidebar.extensions` | 声明式 / Iframe | 左侧扩展栏面板 |
+| 扩展与设置 | `sidebar.extensions` | 声明式 / Iframe | 点击左侧扩展入口打开的插件页面 |
 | | `settings` | 声明式 / Iframe | 系统设置中的插件页面 |
 | 应用浮层 | `app.overlay` | 声明式 / Iframe | 对话框、气泡，或无界面的后台 Iframe |
 | 编辑器与状态栏 | `editor.toolbar` | 声明式 | 章节和笔记编辑器工具栏按钮 |

@@ -4,7 +4,7 @@ title: "快速开始"
 
 本文通过示例插件 `writing-tracker` 演示如何编写清单文件、实现后端逻辑并完成打包安装。该插件包含两部分功能：
 
-- 在左侧扩展栏显示当前项目的章节数、累计字数和字数目标进度，并提供可保存的写作备忘。
+- 点击左侧扩展入口打开独立插件页面，显示当前项目的章节数、累计字数和字数目标进度，并提供可保存的写作备忘。
 - 在编辑器底部状态栏显示目标字数，点击后提示当前打开文档的标题和字符数。
 
 这个插件使用声明式 UI，只包含 `plugin.json` 和 `main.py` 两个文件，不需要前端构建工具。
@@ -84,7 +84,7 @@ title: "快速开始"
 
     - `capabilities`：`ui` 用于声明式视图和 Toast 提示，`storage` 用于保存备忘，`project.entities.read` 用于读取项目和章节字数，`editor.read` 用于读取当前编辑器内容。
     - `settings`：定义整数型配置项 `daily_target`。OpenFic 会在 **设置 → 插件** 中自动生成对应表单并做范围校验。
-    - `views`：声明侧边栏视图 `panel` 和编辑器状态栏按钮 `progress-status`。完整字段说明见 [插件清单与权限](/plugin-sdk/fundamentals/manifest-and-capabilities)。
+    - `views`：声明扩展页面视图 `panel` 和编辑器状态栏按钮 `progress-status`。完整字段说明见 [插件清单与权限](/plugin-sdk/fundamentals/manifest-and-capabilities)。
   </Step>
 
   <Step title="编写 main.py">
@@ -144,7 +144,11 @@ title: "快速开始"
             "tree": node(
                 "Flex",
                 [
-                    node("Card", node("Flex", summary_children, direction="column", gap="2")),
+                    node(
+                        "Card",
+                        node("Flex", summary_children, direction="column", gap="2"),
+                        style={"padding": "16px"},
+                    ),
                     node("Separator", size="4"),
                     node("Heading", "写作备忘", size="3"),
                     node(
@@ -160,7 +164,13 @@ title: "快速开始"
                         "Flex",
                         [
                             node("Text", "输入时自动保存，或按回车确认。", size="1", color="gray"),
-                            node("Button", label="清空备忘", variant="soft", onPress="clear_memo"),
+                            node(
+                                "Button",
+                                label="清空备忘",
+                                variant="soft",
+                                onPress="clear_memo",
+                                style={"flexShrink": 0},
+                            ),
                         ],
                         align="center",
                         justify="between",
@@ -169,6 +179,7 @@ title: "快速开始"
                 ],
                 direction="column",
                 gap="3",
+                style={"maxWidth": "640px", "margin": "0 auto", "padding": "24px"},
             )
         }
 
@@ -244,6 +255,11 @@ title: "快速开始"
     - **刷新视图**：数据写入 `context.storage` 后，调用 `context.invalidate_ui(view_id)` 通知前端重新请求渲染树。如果不传 `view_id`，会刷新该插件的所有声明式视图和状态栏。
     - **调用宿主能力**：后端命令无法直接访问浏览器里的编辑器状态，需要通过返回 `effects` 委托前端执行。上面的 `status_click` 先返回 `editor.read` 并指定 `next` 为 `show_editor_count`；宿主执行完 `editor.read` 后，会把结果数组作为 `params["value"]` 再次传给同一个动作命令，由后者返回 `ui.toast` 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
 
+    <Frame>
+      <img className="block dark:hidden" src="/images/plugin-sdk/effects-sequence-light.png" alt="effects 与 next 两段式调用时序" />
+      <img className="hidden dark:block" src="/images/plugin-sdk/effects-sequence-dark.png" alt="effects 与 next 两段式调用时序" />
+    </Frame>
+
     <Tip>
       图标名称如 `Target` 来自宿主内置的 [Lucide Icons](https://lucide.dev/icons/)。完整的组件和图标清单可以通过 `GET /api/v1/plugins/catalogue` 获取。
     </Tip>
@@ -257,8 +273,8 @@ title: "快速开始"
       openfic plugin check ./writing-tracker
       ```
 
-      ```bash 严格检查并输出 JSON
-      openfic plugin check ./writing-tracker --strict --json
+      ```bash 输出 JSON 报告
+      openfic plugin check ./writing-tracker --json
       ```
 
       ```bash 打包为 ZIP
@@ -272,7 +288,7 @@ title: "快速开始"
     | :--- | :--- |
     | `--ui <file>` | 指定额外的声明式 UI JSON fixture 文件参与校验，也可配置在 `plugin.dev.json` 中。 |
     | `--run-checks` | 执行插件目录里的 Ruff 以及 `package.json` 中的 `lint` / `type-check` 脚本。只建议用于受信任的源码。 |
-    | `--strict` | 将警告和未执行的检查也视为失败。 |
+    | `--strict` | 将警告和未执行的检查也视为失败，需要配合 `--run-checks` 及 UI fixture 使用。 |
     | `--json` | 输出 JSON 格式的检查结果。 |
 
     <Note>
@@ -284,7 +300,29 @@ title: "快速开始"
     1. 打开 OpenFic，进入 **设置 → 插件**。
     2. 上传刚才生成的 `writing-tracker-0.1.0.zip`。如果插件已发布到公开 GitHub 仓库，也可以填写仓库 URL 安装。
     3. 阅读权限清单并勾选信任确认后完成安装。
-    4. 启用 **写作目标与备忘**，在插件配置中修改 **字数目标** 并保存，即可在左侧扩展栏和编辑器状态栏看到变化。
+    4. 启用 **写作目标与备忘**，在插件配置中修改 **字数目标** 并保存。
+
+    <Frame>
+      ![在插件设置页面启用并配置写作目标与备忘](/images/screenshot/plugin-quickstart-install.png)
+    </Frame>
+
+    点击左侧边栏的扩展图标即可打开插件的 **写作目标** 页面，查看当前项目的章节数、字数进度并保存写作备忘：
+
+    <Frame>
+      ![写作目标扩展页面与已保存的备忘](/images/screenshot/plugin-quickstart-panel.png)
+    </Frame>
+
+    打开任意章节后，编辑器底部状态栏会显示 `目标 2000 字`：
+
+    <Frame>
+      ![编辑器底部状态栏中的插件项](/images/screenshot/plugin-quickstart-statusbar.png)
+    </Frame>
+
+    点击该状态栏项后，插件通过 `editor.read` 和 `ui.toast` 弹出当前文档字符数提示：
+
+    <Frame>
+      ![点击状态栏后弹出的字符数提示](/images/screenshot/plugin-quickstart-toast.png)
+    </Frame>
 
     修改插件代码后，可以在插件管理页触发重载，或在日志面板按时间范围筛选、下载日志文件查看异常信息。
 
