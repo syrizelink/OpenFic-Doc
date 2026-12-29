@@ -256,8 +256,7 @@ title: "快速开始"
     - **调用宿主能力**：后端命令无法直接访问浏览器里的编辑器状态，需要通过返回 `effects` 委托前端执行。上面的 `status_click` 先返回 `editor.read` 并指定 `next` 为 `show_editor_count`；宿主执行完 `editor.read` 后，会把结果数组作为 `params["value"]` 再次传给同一个动作命令，由后者返回 `ui.toast` 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
 
     <Frame>
-      <img className="block dark:hidden" src="/images/plugin-sdk/effects-sequence-light.png" alt="effects 与 next 两段式调用时序" />
-      <img className="hidden dark:block" src="/images/plugin-sdk/effects-sequence-dark.png" alt="effects 与 next 两段式调用时序" />
+      ![effects 与 next 两段式调用时序](/images/plugin-sdk/effects-sequence.png)
     </Frame>
 
     <Tip>
