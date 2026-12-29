@@ -1,0 +1,144 @@
+---
+title: "插件系统概览"
+sidebarTitle: "概览"
+description: "了解 OpenFic 插件系统的整体架构、双模式 UI 渲染机制、扩展能力边界与文档路线图。"
+---
+
+OpenFic 插件系统（清单版本 `api_version: 1`，SDK `2.0.0`）允许你在不修改主程序源码的前提下扩展应用能力，覆盖界面视图、编辑器交互、结构化业务数据访问、持久化存储、外部服务集成以及 [智能体](/feature/agent) 工作流。
+
+<Info>
+  插件文档当前处于首批样板审阅阶段，本文与配套的快速开始、清单与权限规范均基于 OpenFic 最新 `main` 分支源码编写。完整文档路线图见文末[文档结构与路线图](#文档结构与路线图)。
+</Info>
+
+## 核心扩展能力
+
+通过一份 `plugin.json` 清单文件以及可选的 Python 后端入口、静态前端资源，一个插件可以按需组合以下能力：
+
+- **界面与交互扩展**：向左侧扩展栏、设置页、编辑器工具栏、状态栏、文本选区菜单及对象右键菜单挂载视图或命令按钮，并按需弹出对话框或悬浮气泡。
+- **编辑器与标签页操作**：读取或修改当前章节与笔记内容、获取选区上下文、管理编辑区与侧边栏标签页，以及将内容填入或引用至 Agent 对话输入框。
+- **业务数据与状态同步**：经由统一的业务网关读写项目、卷、章节、笔记、角色、世界书、规则、技能等 26 类资源，写入后自动兼容协作编辑同步并触发界面刷新。
+- **隔离存储与外部集成**：使用插件作用域的键值存储、加密密钥存储与文件配额空间；在声明主机白名单后发起受限 HTTPS 请求或执行 OAuth 2.0 PKCE 授权。
+- **Agent 深度扩展**：注册自定义 Agent 工具、监听或改写提示词与工具调用生命周期钩子（Hooks）、调用已配置模型，或为项目提供自定义 LangGraph 工作流图。
+
+## 运行架构
+
+OpenFic 插件采用“**宿主隔离、能力受控、前后端解耦**”的运行时架构：插件既不直接持有主应用的数据库会话，也不能绕过权限边界随意访问宿主 DOM 或外部网络。
+
+```mermaid
+flowchart LR
+  subgraph Pkg["插件包 (ZIP / GitHub)"]
+    M["plugin.json"]
+    P["可选 Python entry"]
+    R["公开静态资源 resources"]
+  end
+
+  subgraph Backend["OpenFic 后端宿主"]
+    H["PluginHost 生命周期管理"]
+    C["PluginContext 能力校验"]
+    G["BusinessAPI 业务网关"]
+    S["隔离服务 (storage / secrets / files / http / oauth / models / agent)"]
+  end
+
+  subgraph Frontend["OpenFic 前端宿主"]
+    D["DeclarativeView 原生渲染器"]
+    I["IframeView 沙箱容器 (window.OpenFic)"]
+  end
+
+  M --> H
+  P --> H
+  R --> I
+  H --> C
+  C --> G
+  C --> S
+  C <-->|"render / action / status"| D
+  C <-->|"postMessage RPC"| I
+```
+
+核心组件的职责划分如下：
+
+| 组件 | 职责说明 |
+| :--- | :--- |
+| **`PluginHost`** | 负责插件发现、清单校验、原子化安装与回滚、启用/停用/重载、日志记录及定时任务调度。 |
+| **`PluginContext`** | 每次命令、钩子或工具调用时构造的只读上下文，隔离插件配置与数据作用域，并统一执行权限校验。 |
+| **`BusinessAPI`** | 将插件的数据请求路由至受校验的内部 FastAPI 业务接口，而非暴露裸 ORM Session；写入会自动兼容协作编辑锁并广播 `data.changed` 事件。 |
+| **前端双渲染宿主** | 同时托管声明式原生视图（`DeclarativeView`）与隔离的 Iframe 视图（`IframeView`），并提供统一的宿主能力桥接（编辑器、选区、标签页、浮层、Toast 等）。 |
+
+## 两种 UI 渲染模式
+
+插件界面支持 **Declarative（声明式原生 UI）** 与 **Iframe（独立前端应用）** 两种渲染模式，两者可以在同一个插件包内混用。
+
+| 对比维度 | Declarative（声明式原生 UI） | Iframe（独立前端应用） |
+| :--- | :--- | :--- |
+| **典型场景** | 表单面板、统计卡片、工具栏按钮、状态栏指示、右键菜单、设置页 | 复杂画布、关系图谱、富交互编辑器、复用现有 React/Vue Web 应用 |
+| **逻辑运行位置** | Python 后端命令（`render` / `action` / `status`） | 浏览器沙箱 Iframe 内运行任意前端代码 |
+| **UI 与视觉风格** | 使用宿主提供的 122 个 [Radix Themes](https://www.radix-ui.com/themes/docs/overview/getting-started) 组件与 13 个 OpenFic 项目组件，天然与明暗主题一致 | 完全自定义 HTML / CSS / JavaScript 技术栈 |
+| **局部样式能力** | 支持 `UIDocument.css`（经 PostCSS 编译并限定作用域至当前视图与 Portal） | 独立文档作用域，不受宿主样式干扰 |
+| **通信与交互** | 视图返回序列化 JSON 树；事件回调后端或执行 `local.*` 局部状态动作，通过 `UIActionResult.effects` 调用宿主能力 | 宿主在 HTML `<head>` 自动注入 `sdk.js`（亦可配合 `@openfic/plugin-sdk` 获取类型定义），通过 `window.OpenFic` 与宿主 `postMessage` 通信 |
+| **安全隔离** | 组件白名单与属性校验，不执行插件前端脚本 | `sandbox="allow-scripts"`，CSP 强制 `connect-src 'none'`，仅能通过 SDK 桥接访问能力 |
+| **构建链路** | 无需 Node.js 构建，纯 Python 即可交付 | 简单页面可免构建；React/Vue 项目需打包后输出至 `resources` 声明目录 |
+
+<Tip>
+  大多数创作辅助工具（目标追踪、字数统计、快捷操作面板、右键批处理与设置页）推荐优先选择 **Declarative 模式**：零构建成本、视觉原生统一，且天然适配工具栏、状态栏与菜单插槽。仅当需要自定义 DOM、Canvas 或第三方前端库时再选择 **Iframe 模式**。
+</Tip>
+
+## UI 插槽概览
+
+OpenFic 定义了 13 个标准 UI 插槽（`slot`），覆盖应用主界面、编辑器与对象上下文菜单：
+
+| 区域 | 插槽（`slot`） | 渲染模式 | 典型用途 |
+| :--- | :--- | :--- | :--- |
+| **侧边栏与设置** | `sidebar.extensions` | Declarative / Iframe | 在左侧扩展栏展示完整插件面板 |
+| | `settings` | Declarative / Iframe | 在系统设置中添加插件专属配置页 |
+| **应用浮层** | `app.overlay` | Declarative / Iframe | 提供对话框（`dialog`）、气泡（`popover`）或常驻无界面 Iframe 后台视图 |
+| **编辑器与状态栏** | `editor.toolbar` | Declarative（`action`） | 在章节/笔记编辑器工具栏注入紧凑操作按钮 |
+| | `statusbar` | Declarative（`none` / `action`） / Iframe（`none`） | 应用底部全局状态栏信息展示或快捷触发按钮 |
+| | `editor.statusbar` | Declarative（`none` / `action`） / Iframe（`none`） | 编辑器底部状态栏信息展示或快捷触发按钮 |
+| **选区与右键菜单** | `menu.selection` | Declarative（`action`） | 文本选中或右键菜单触发（支持章节、笔记、角色、世界书、Agent 消息/输入框） |
+| | `menu.chapter` | Declarative（`action`） | 章节列表项右键菜单 |
+| | `menu.volume` | Declarative（`action`） | 分卷列表项右键菜单 |
+| | `menu.note` | Declarative（`action`） | 笔记列表项右键菜单 |
+| | `menu.note-category` | Declarative（`action`） | 笔记分类右键菜单 |
+| | `menu.character` | Declarative（`action`） | 角色列表项右键菜单 |
+| | `menu.world-info-entry` | Declarative（`action`） | 世界书条目右键菜单 |
+
+各插槽对 `presentation`、`icon` 及所需权限的具体约束，请参阅 [插件清单与权限模型](/plugin-sdk/fundamentals/manifest-and-capabilities#视图声明views与插槽约束)。
+
+## 安全边界与设计原则
+
+1. **显式最小权限**：插件必须在 `plugin.json` 的 `capabilities` 中逐项声明所需权限，访问外部 HTTP 服务还必须声明 `network_hosts` 白名单；未声明的能力在静态检查与运行时均会被拒绝。
+2. **受控资源暴露**：插件包不要求固定 `backend/` 或 `frontend/` 目录，但只有 `resources` 声明的公开路径才能被浏览器或 `assets.read` 读取，且不得包含 `entry` 脚本、`plugin.json` 或 `plugin.dev.json`。
+3. **信任确认与原子化升级**：由于插件后端入口为可执行的 Python 代码，安装与更新时均要求用户显式确认信任声明；升级采用临时目录校验与备份目录原子替换机制，激活失败时自动回滚至旧版本。
+4. **敏感信息保护**：标记为 `secret: true` 的设置项与 `secrets` 存储均使用 Fernet 加密持久化；前端桥接不允许读取 `secrets.get`，且插件错误日志会对常见密钥字段与 `Bearer` Token 自动脱敏。
+
+## 下一步
+
+<Columns cols={2}>
+  <Card
+    title="快速开始：编写第一个插件"
+    icon="rocket"
+    href="/plugin-sdk/getting-started/quickstart"
+  >
+    从零构建一个包含侧边栏声明式面板与编辑器状态栏的 `writing-tracker` 插件，并完成检查、打包与安装。
+  </Card>
+  <Card
+    title="插件清单与权限模型"
+    icon="shield-halved"
+    href="/plugin-sdk/fundamentals/manifest-and-capabilities"
+  >
+    查阅 `plugin.json` 全部字段校验规则、13 个插槽配置矩阵、配置项类型及 70 项权限定义。
+  </Card>
+</Columns>
+
+## 文档结构与路线图
+
+完整的「插件开发」板块规划为 7 个分组，按“认识概念 → 跑通实战 → 掌握核心 → 分模块深入 → 查阅参考”的顺序组织：
+
+| 分组 | 规划内容 | 当前状态 |
+| :--- | :--- | :--- |
+| **概览与入门** | 插件系统概览、快速开始（第一个插件）、开发环境与项目结构、检查打包与调试 | 概览与快速开始已就绪 |
+| **核心基础** | 插件清单与权限模型、插件生命周期与上下文、运行机制与事件模型 | 清单与权限已就绪 |
+| **用户界面** | 声明式 UI 指南、作用域 CSS 与 `@openfic/plugin-devtools`、Iframe 与 `@openfic/plugin-sdk`、工具栏/状态栏/菜单/浮层 | 规划中 |
+| **编辑器与工作区** | 编辑器读写与快照、选区上下文与菜单、引用至 Agent 对话、标签页管理 | 规划中 |
+| **数据与外部服务** | 业务资源网关（`BusinessAPI`）、存储/密钥/文件配额、受限 HTTP 与 OAuth 2.0 PKCE | 规划中 |
+| **Agent 扩展** | 自定义工具、生命周期钩子（Hooks）、调用模型与会话、自定义工作流图（Graph） | 规划中 |
+| **API 参考** | Python `PluginContext` 参考、前端 `window.OpenFic` 参考、`UIActionResult.effects` 清单、CLI 参考 | 规划中 |

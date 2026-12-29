@@ -1,0 +1,323 @@
+---
+title: "快速开始：编写你的第一个插件"
+sidebarTitle: "快速开始"
+description: "从零构建一个包含侧边栏声明式面板与编辑器状态栏的 OpenFic 插件，完成静态检查、打包与安装调试。"
+---
+
+本教程将带你从零构建一个名为 **`writing-tracker`（写作目标与备忘）** 的声明式原生插件。完成后，它将具备以下功能：
+
+- 在左侧扩展栏展示当前项目的章节总数、累计字数与每日字数目标完成进度。
+- 提供可持久化的写作备忘输入框，支持回车保存与一键清空，并通过 Toast 通知结果。
+- 在编辑器底部状态栏显示目标字数提示，点击后读取当前打开文档的标题与字符数。
+
+整个插件仅包含 `plugin.json` 与 `main.py` 两个文件，无需安装 Node.js 或配置前端构建工具。
+
+## 前置准备
+
+在开始之前，请确认你已具备以下环境：
+
+- 已在本地部署并可正常访问的 OpenFic（参见 [安装指南](/installation/python) 或 [桌面版](/installation/desktop)），且版本包含 `api_version: 1` 插件宿主。
+- Python 3.12 及以上版本（用于运行 `openfic plugin` 命令行工具）。
+- 可选：如需在本地离线校验声明式 CSS，可安装 Node.js 与仓库内的 `@openfic/plugin-devtools` 包。
+
+## 构建步骤
+
+<Steps>
+  <Step title="创建插件目录">
+    OpenFic 不强制要求 `backend/` 或 `frontend/` 目录布局，所有文件路径均相对于 `plugin.json` 解析。只需新建一个目录，并放置两个文件：
+
+    ```lines
+    writing-tracker/
+    ├── plugin.json    # 插件清单、权限、视图与设置项声明
+    └── main.py        # Python 入口，注册视图渲染与交互命令
+    ```
+
+    <Note>
+      插件安装后的运行目录名必须与清单中的 `id` 一致。本例中清单 `id` 为 `writing-tracker`，目录名也保持为 `writing-tracker`。
+    </Note>
+  </Step>
+
+  <Step title="编写清单文件 plugin.json">
+    在 `writing-tracker/plugin.json` 中声明插件基本信息、入口文件、所需权限、用户可配置项与两个视图插槽：
+
+    ```json plugin.json
+    {
+      "id": "writing-tracker",
+      "name": "写作目标与备忘",
+      "version": "0.1.0",
+      "api_version": 1,
+      "description": "追踪当前项目字数目标，并提供持久化的写作备忘与编辑器状态栏提示。",
+      "entry": "main.py",
+      "capabilities": [
+        "ui",
+        "storage",
+        "project.entities.read",
+        "editor.read"
+      ],
+      "settings": [
+        {
+          "key": "daily_target",
+          "label": "字数目标",
+          "type": "integer",
+          "default": 2000,
+          "minimum": 100,
+          "maximum": 100000,
+          "description": "用于计算面板进度条的字数目标。"
+        }
+      ],
+      "views": [
+        {
+          "id": "panel",
+          "title": "写作目标",
+          "slot": "sidebar.extensions",
+          "renderer": "declarative",
+          "render": "ui.render",
+          "action": "ui.action"
+        },
+        {
+          "id": "progress-status",
+          "title": "查看当前文档字数",
+          "slot": "editor.statusbar",
+          "renderer": "declarative",
+          "presentation": "action",
+          "status": "ui.status",
+          "action": "ui.status_click"
+        }
+      ]
+    }
+    ```
+
+    关键字段说明：
+
+    - `capabilities`：严格按最小权限声明——`ui` 用于声明式视图与 Toast 通知，`storage` 用于保存备忘，`project.entities.read` 用于读取项目与章节字数汇总，`editor.read` 用于点击状态栏时读取当前编辑内容。
+    - `settings`：定义整数型设置项 `daily_target`，OpenFic 会自动在 **设置 → 插件** 中渲染配置表单并完成范围校验。
+    - `views`：声明侧边栏视图 `panel`（绑定 `render` / `action` 命令）与编辑器状态栏按钮 `progress-status`（绑定 `status` / `action` 命令）。完整字段规范请参阅 [插件清单与权限模型](/plugin-sdk/fundamentals/manifest-and-capabilities)。
+  </Step>
+
+  <Step title="编写 Python 入口 main.py">
+    在 `writing-tracker/main.py` 中实现四个异步命令处理函数，并在 `register(host)` 中完成注册：
+
+    ```python main.py
+    """OpenFic 示例插件：写作目标与备忘（声明式原生 UI）。"""
+
+
+    def node(kind, children=None, **props):
+        return {"type": kind, "props": props, "children": children}
+
+
+    async def _project_stats(context, project_id):
+        if not project_id:
+            return None
+        entities = await context.data.project_entities(project_id)
+        chapters = entities.get("chapters", [])
+        total_words = sum(int(ch.get("word_count") or 0) for ch in chapters)
+        return {
+            "title": entities["project"]["title"],
+            "chapter_count": len(chapters),
+            "total_words": total_words,
+        }
+
+
+    async def render(context, params):
+        target = int(context.settings.get("daily_target", 2000))
+        view_context = params.get("context") or {}
+        project_id = view_context.get("projectId")
+        memo = await context.storage.get("memo", "")
+        stats = await _project_stats(context, project_id)
+
+        summary_children = []
+        if stats is None:
+            summary_children.append(
+                node("Text", "请先打开一个项目，以查看章节与字数统计。", size="2", color="gray")
+            )
+        else:
+            ratio = min(100, round(stats["total_words"] * 100 / max(target, 1)))
+            summary_children.extend(
+                [
+                    node("Heading", stats["title"], size="4"),
+                    node(
+                        "Flex",
+                        [
+                            node("Badge", f"{stats['chapter_count']} 章", color="gray"),
+                            node("Badge", f"{stats['total_words']} / {target} 字", color="blue"),
+                        ],
+                        gap="2",
+                    ),
+                    node("Progress", label="目标进度", value=ratio),
+                ]
+            )
+
+        return {
+            "tree": node(
+                "Flex",
+                [
+                    node("Card", node("Flex", summary_children, direction="column", gap="2")),
+                    node("Separator", size="4"),
+                    node("Heading", "写作备忘", size="3"),
+                    node(
+                        "Input",
+                        key="memo",
+                        label="备忘内容",
+                        placeholder="记录本章思路或待办，按回车保存…",
+                        value=memo,
+                        onInput="memo_input",
+                        onSubmit="memo_submit",
+                    ),
+                    node(
+                        "Flex",
+                        [
+                            node("Text", "输入时自动保存，或按回车确认。", size="1", color="gray"),
+                            node("Button", label="清空备忘", variant="soft", onPress="clear_memo"),
+                        ],
+                        align="center",
+                        justify="between",
+                        gap="2",
+                    ),
+                ],
+                direction="column",
+                gap="3",
+            )
+        }
+
+
+    async def action(context, params):
+        action_id = params["id"]
+        if action_id == "memo_input":
+            await context.storage.set("memo", str(params.get("value") or ""))
+            context.invalidate_ui(params.get("viewId"))
+            return None
+        if action_id == "memo_submit":
+            await context.storage.set("memo", str(params.get("value") or ""))
+            context.invalidate_ui(params.get("viewId"))
+            return {
+                "effects": [
+                    {"method": "ui.toast", "params": {"text": "写作备忘已保存"}}
+                ]
+            }
+        if action_id == "clear_memo":
+            await context.storage.set("memo", "")
+            context.invalidate_ui(params.get("viewId"))
+            return {
+                "effects": [
+                    {"method": "ui.toast", "params": {"text": "写作备忘已清空"}}
+                ]
+            }
+        raise ValueError(f"Unknown action: {action_id}")
+
+
+    async def status(context, params):
+        target = int(context.settings.get("daily_target", 2000))
+        return {
+            "items": [
+                {"type": "icon", "name": "Target"},
+                {"type": "text", "text": f"目标 {target} 字"},
+            ]
+        }
+
+
+    async def status_click(context, params):
+        action_id = params["id"]
+        if action_id == "progress-status":
+            return {
+                "effects": [{"method": "editor.read"}],
+                "next": "show_editor_count",
+            }
+        if action_id == "show_editor_count":
+            values = params.get("value") or []
+            snapshot = values[0] if values and isinstance(values[0], dict) else {}
+            title = snapshot.get("title") or "未命名"
+            char_count = len(snapshot.get("content") or "")
+            return {
+                "effects": [
+                    {
+                        "method": "ui.toast",
+                        "params": {"text": f"《{title}》当前共 {char_count} 字符"},
+                    }
+                ]
+            }
+        raise ValueError(f"Unknown status action: {action_id}")
+
+
+    def register(host):
+        host.register_command("ui.render", render)
+        host.register_command("ui.action", action)
+        host.register_command("ui.status", status)
+        host.register_command("ui.status_click", status_click)
+    ```
+
+    代码中有三个核心机制值得注意：
+
+    1. **入口约定**：插件后端入口必须导出 `register(host)` 函数（支持同步或异步）；若需释放资源，可调用 `host.on_dispose(callback)` 或导出 `deactivate()`。
+    2. **单向数据流刷新**：状态变更写入 `context.storage` 后，调用 `context.invalidate_ui(view_id)` 通知前端宿主重新拉取最新渲染树（省略 `view_id` 则同时刷新该插件的所有声明式视图与状态栏）。
+    3. **两段式宿主副作用（`effects` + `next`）**：声明式命令运行在后端，无法直接访问浏览器中的编辑器内存状态。因此 `status_click` 先返回 `{"effects": [{"method": "editor.read"}], "next": "show_editor_count"}`；宿主经能力校验执行 `editor.read` 后，将结果数组作为 `params["value"]` 回传给同一动作命令的 `"show_editor_count"` 分支，最后再弹出 Toast 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
+
+    <Tip>
+      按钮和图标名称（如 `Target`）必须来自宿主内置的 [Lucide Icons](https://lucide.dev/icons/) 集合；完整的组件与图标列表可通过 `GET /api/v1/plugins/catalogue` 接口查询。
+    </Tip>
+  </Step>
+
+  <Step title="静态检查与打包">
+    在提交或安装插件前，使用 `openfic plugin check` 对源码目录执行静态校验，确认清单结构、命令注册、组件属性与权限声明均无错误：
+
+    <CodeGroup>
+      ```bash 静态检查
+      openfic plugin check ./writing-tracker
+      ```
+
+      ```bash 严格检查并输出 JSON
+      openfic plugin check ./writing-tracker --strict --json
+      ```
+
+      ```bash 打包为可安装 ZIP
+      openfic plugin pack ./writing-tracker --output ./dist/writing-tracker-0.1.0.zip
+      ```
+    </CodeGroup>
+
+    常用命令行选项：
+
+    | 选项 | 说明 |
+    | :--- | :--- |
+    | `--ui <file>` | 额外指定声明式 UI JSON fixture 文件，执行完整文档结构校验（也可在 `plugin.dev.json` 中配置）。 |
+    | `--run-checks` | 额外运行插件目录中的 Ruff 与 `package.json` 中的 `lint` / `type-check` 脚本（仅在受信任源码上使用）。 |
+    | `--strict` | 将警告及未执行的检查视为失败（非零退出码），适合用于 CI。 |
+    | `--json` | 输出机器可读的 JSON 诊断报告。 |
+
+    <Note>
+      默认情况下，`openfic plugin check` 仅执行离线 AST 与清单静态分析，**不会**导入或执行插件的 Python 代码。`openfic plugin pack` 会先执行检查，检查通过后才生成确定性的 ZIP 安装包，并自动跳过 `.git`、`node_modules`、`__pycache__` 等目录。
+    </Note>
+  </Step>
+
+  <Step title="安装、启用与调试">
+    完成打包后，按以下流程在 OpenFic 中验证插件：
+
+    1. 打开 OpenFic，进入 **设置 → 插件**。
+    2. 选择上传刚刚生成的 `writing-tracker-0.1.0.zip`（如已将插件发布到公开 GitHub 仓库，也可通过仓库 URL 安装）。
+    3. 阅读权限声明并勾选信任确认后完成安装。
+    4. 启用 **写作目标与备忘**，在插件配置区域修改 **字数目标** 并保存，观察左侧扩展栏与编辑器状态栏的变化。
+
+    开发过程中修改了代码文件后，可在插件管理界面触发**重载（reload）**，或在日志面板按时间范围筛选、下载 `<plugin-id>.log` 以排查异常堆栈。
+
+    <Info>
+      如果你的插件使用 **Iframe 视图**，无需在 HTML 中硬编码 `sdk.js` 路径：OpenFic 会在返回视图 HTML 时自动向 `<head>` 注入运行时脚本。在 TypeScript 项目中可从 OpenFic 仓库本地安装 `packages/plugin-sdk`（`@openfic/plugin-sdk`）以获得完整的 `window.OpenFic` 类型提示。
+    </Info>
+  </Step>
+</Steps>
+
+## 下一步
+
+<Columns cols={2}>
+  <Card
+    title="插件清单与权限模型"
+    icon="shield-halved"
+    href="/plugin-sdk/fundamentals/manifest-and-capabilities"
+  >
+    深入了解 `plugin.json` 全部字段规则、13 个 UI 插槽配置矩阵、6 种设置项类型与最小权限列表。
+  </Card>
+  <Card
+    title="插件系统概览"
+    icon="sitemap"
+    href="/plugin-sdk/overview"
+  >
+    回顾双渲染宿主架构与后续规划的编辑器、数据服务和 Agent 扩展文档。
+  </Card>
+</Columns>
