@@ -174,5 +174,6 @@
     "dismissible": true,
     "type": "info"
   },
-  "description": "A cross-platform, user-friendly, AI-native, all-in-one Vibe Writing tool designed specifically for novel writing."
+  "description": "A cross-platform, user-friendly, AI-native, all-in-one Vibe Writing tool designed specifically for novel writing.",
+  "version": 2
 }
