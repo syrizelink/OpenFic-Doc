@@ -1,0 +1,104 @@
+---
+title: "对话集成"
+---
+
+插件可以通过 `assistant.fill` 和 `assistant.quote` 两种接口将内容送入右侧 Agent 对话输入框。两者适用于不同的交互场景，权限和执行流程也不同。
+
+| 对比项 | `assistant.fill` | `assistant.quote` |
+| :--- | :--- | :--- |
+| **所需权限** | `ui` | `ui` + `selection.read` |
+| **调用入口** | `window.OpenFic.assistant.fill` 或声明式 `effects` | 声明式 `effects`，或从 [`menu.selection`](/plugin-sdk/ui/slots-and-overlays#选区菜单) 打开的 Iframe 浮层通过 `OpenFic.call("host.assistant.quote", ...)` |
+| **插入内容** | 纯文本 | 结构化 `<of-mention kind="selection">` 引用标签（含插件提示词与元数据） |
+| **目标会话** | 当前活动会话，会自动展开右侧边栏 | [选区快照](/plugin-sdk/workspace/editor-operations#selectionsnapshot-结构) `selection.target` 指定的项目会话标签页 |
+| **发送时校验** | 无 | 后端重新核验插件仍已启用，否则拒绝发送 |
+
+## 填充纯文本 assistant.fill
+
+`assistant.fill` 用于把插件生成的草稿、指令或摘要直接追加到当前 Agent 输入框中。调用后宿主会自动展开右侧边栏并在约 `100ms` 后追加文本；空字符串或纯空白会被静默忽略，在设置页或独立扩展页等没有挂载对话侧边栏的页面中该调用为空操作。
+
+<Tabs>
+  <Tab title="声明式 effects">
+    ```python
+    return {
+        "effects": [
+            {"method": "assistant.fill", "params": {"text": "请帮我检查这一章的伏笔衔接。"}}
+        ]
+    }
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts
+    await window.OpenFic.assistant.fill("请帮我检查这一章的伏笔衔接。");
+    ```
+  </Tab>
+</Tabs>
+
+## 引用选区 assistant.quote
+
+当用户在任意已声明的 [`selectionSources`](/plugin-sdk/ui/slots-and-overlays#选区菜单)（含 `chapter`、`note`、`character`、`world-info`、`agent-message` 和 `agent-input`）中选中文本并触发 `menu.selection` 动作时，插件可以使用 `assistant.quote` 将选区与自定义提示词一起插入到对应项目的 Agent 输入框中。
+
+<Frame>
+  ![OpenFic assistant.quote 引用写入与发送期展开流程](/images/plugin-sdk/assistant-quote-flow.png)
+</Frame>
+
+### 参数与限制
+
+| 参数 | 类型 | 限制与说明 |
+| :--- | :--- | :--- |
+| `prompt` | `string` | 必填，允许空字符串 `""`，最长 `4,000` 字符。非空时在用户发送消息时展开在引用块之前。 |
+| `position` | `"end" \| "last-caret"` | 可选，默认为 `"end"`（追加到输入框末尾），`"last-caret"` 表示插在上次光标位置。 |
+
+执行约束：
+
+- 选区上下文中必须存在 `selection.target`，即当前项目右侧存在激活的会话标签页，否则会抛出 `No matching Agent conversation is available`（无项目的 `world-info` 不会包含 `target`）。若目标会话标签页已被关闭或卸载，会抛出 `The selected Agent conversation is no longer available`。成功插入后，宿主会自动激活目标会话页签并展开右侧边栏。
+- 序列化后的 `<of-mention>` 标签总长度不能超过 `48,000` 字符，超出时抛出 `Selection is too large to quote`。
+- 用户点击发送后，后端 `expand_quotes()` 会解析标签中的 `plugin_data` 并检查 `pluginId` 对应的插件是否仍然存在且已启用；若已被禁用或卸载，请求会失败并提示 `Quote plugin is unavailable`。
+- 校验通过后，引用会展开为 `<of-mention kind="selection" label="...">{text}</of-mention>` 送入模型上下文；当 `prompt` 非空时在前面加上 `{prompt}\n\n`，当 `source.kind === "chapter"` 且存在 `source.id` 时附加 `chapter_id` 属性。
+
+### 完整示例
+
+下面的示例注册一个选区菜单动作，把章节或笔记中选中的段落连同润色提示词引用到右侧 Agent 输入框：
+
+```json plugin.json
+{
+  "id": "style-quoter",
+  "name": "文风润色引用",
+  "version": "0.1.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "selection.read"],
+  "views": [
+    {
+      "id": "quote-polish",
+      "title": "发送到对话润色",
+      "slot": "menu.selection",
+      "renderer": "declarative",
+      "presentation": "action",
+      "icon": "WandSparkles",
+      "selectionTriggers": ["selection", "contextmenu"],
+      "selectionSources": ["chapter", "note"],
+      "action": "selection.quote"
+    }
+  ]
+}
+```
+
+```python main.py
+async def quote_polish(context, params):
+    return {
+        "effects": [
+            {
+                "method": "assistant.quote",
+                "params": {
+                    "prompt": "请在不改变原意和视角的前提下，润色以下段落的节奏与用词：",
+                    "position": "last-caret",
+                },
+            }
+        ]
+    }
+
+
+def register(host):
+    host.register_command("selection.quote", quote_polish)
+```

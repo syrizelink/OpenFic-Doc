@@ -1,0 +1,90 @@
+---
+title: "运行时钩子"
+---
+
+声明 `agent.hooks` 权限后，插件可以在模型请求发送前调整上下文与提示词、拦截工具调用，或监听会话和用量事件。完整的中间件调度、优先级、`next()` 隔离与超时规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync)。
+
+## 提示词组装链路
+
+每次准备调用模型时，宿主会执行 `model_messages()`，按顺序把最终消息数组（含临时消息与注入消息）传入以下 4 个钩子：
+
+<Frame>
+  ![OpenFic model_messages 提示词钩子执行链路](/images/plugin-sdk/prompt-hook-pipeline.png)
+</Frame>
+
+| 顺序 | 钩子事件 | 传入关键字段 | 可修改内容 |
+| :--- | :--- | :--- | :--- |
+| 1 | `context.build` | `messages`、`projectId`、`sessionId`、`agent` | 整体消息数组（含角色、内容与元数据）。 |
+| 2 | `prompt.compose` | 同上，另附 `sections`（从 system 消息提取的 `[{ id, text, scope }]`） | 增删改 system 段落列表。 |
+| 3 | `prompt.section` | 同上，另附 `name` 与 `text` | 逐段改写单条 system 段落文本。 |
+| 4 | `prompt.context` | 同上，另附合并后的 `messages` 与空 `blocks` 数组 | 调整最终消息数组，或向 `blocks` 追加字符串 / `{"text": "..."}`（会自动作为 system 消息附在末尾）。 |
+
+链路结束时会过滤 `content` 为 `None` 的消息，执行 `8 MiB` JSON 体积校验，再将消息还原为 LangChain 的 `HumanMessage`、`AIMessage`、`SystemMessage` 或 `ToolMessage` 对象。
+
+<Note>
+  传入钩子的 `role` 会统一归一化为 `user`、`assistant`、`system` 或 `tool`，同时保留 `additional_kwargs`、`response_metadata`、`tool_calls` 和 `usage_metadata` 等字段。
+</Note>
+
+## 会话、工具与观测事件
+
+除了提示词组装链路，插件还可以挂载以下运行时事件。调度优先级、`next()` 隔离与 `observe` 超时规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#后端钩子)。
+
+| 事件名 | 关键传入字段 | 可修改 / 控制字段 |
+| :--- | :--- | :--- |
+| `prompt.submit` | `text`、`context`、`quotes`、`projectId` | `drop`（中止并抛 `PermissionError`）、改写 `text`、向 `context` 追加 system 消息 |
+| `turn.step` | `agent`、`iteration` | `model`（覆写本步使用的模型 ID） |
+| `tool.describe` | `tool`、`description`（仅 `iteration_count == 0` 触发） | 改写 `description` 并重新绑定工具 |
+| `tool.call` | `tool`、`input`、`projectId` | `deny`（抛 `PermissionError`）、改写 `input`（重新校验并过审批）、`result`（短路返回） |
+| `tool.result` | `tool`、`input`、`result` | 改写 `result` |
+| `agent.spawn` | `agent`、`agentId`、`projectId` | `deny`、`model`（覆写子 Agent 模型） |
+| `session.start` / `turn.start` / `turn.complete` | 会话与轮次上下文 | 中间件透传或拦截 |
+| `session.end` | 含 `reason: "cancel"` | 目前仅在会话取消时派发 |
+| `usage.recorded` / `turn.settled` | snake_case 用量 / 结算快照 | 提交后异步观测者，返回值无效 |
+
+## 开发期预览钩子
+
+无需完整发起一轮模型对话，即可通过 `hooks.preview` 模拟触发除 `usage.recorded` 与 `turn.settled` 外的任意钩子：
+
+<Tabs>
+  <Tab title="Python 后端">
+    ```python
+    preview = await context.call(
+        "hooks.preview",
+        {
+            "event": "prompt.context",
+            "data": {"messages": [{"role": "user", "content": "测试"}], "blocks": []},
+        },
+    )
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts
+    const preview = await window.OpenFic.hooks.preview("prompt.context", {
+      messages: [{ role: "user", content: "测试" }],
+      blocks: [],
+    });
+    ```
+  </Tab>
+</Tabs>
+
+## 示例：注入写作规范与记录用量
+
+```python main.py
+async def inject_rule(context, data, next):
+    rule = (context.settings.get("style_note") or "").strip()
+    if rule:
+        blocks = list(data.get("blocks") or [])
+        blocks.append({"text": f"附加写作规范：{rule}"})
+        data["blocks"] = blocks
+    return await next(data)
+
+
+async def record_usage(context, data, _next):
+    context.log(f"usage: {data}", level="info")
+
+
+def register(host):
+    host.register_hook("prompt.context", inject_rule, priority=20)
+    host.register_hook("usage.recorded", record_usage)
+```

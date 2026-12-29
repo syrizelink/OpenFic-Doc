@@ -1,0 +1,107 @@
+---
+title: "编辑器操作"
+---
+
+插件可以通过宿主提供的 `editor.*` 和 `selection.read` 接口读取或修改当前打开的章节与笔记内容，也可以在选区菜单上下文中读取文本选区快照。声明式视图通过 `effects` 调用，Iframe 视图通过 `window.OpenFic.editor`、`window.OpenFic.selection` 或 `window.OpenFic.call` 调用。
+
+## 读取编辑器快照
+
+调用 `editor.read` 需要声明 `editor.read` 权限。当工作区当前没有打开章节或笔记编辑器时，宿主会抛出 `No editor is currently open`。
+
+### EditorSnapshot 字段
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `kind` | `"chapter" \| "note"` | 当前活动编辑器类型。 |
+| `id` | `string` | 章节或笔记 ID。 |
+| `projectId` | `string` | 所属项目 ID。 |
+| `title` | `string` | 文档标题。 |
+| `content` | `string` | 当前正文内容；传入 `summary: true` 时改为返回 `contentLength`。 |
+| `selection` | `object` | 含 `from`、`to` 偏移、`text`、从 `1` 开始计数的 `start` / `end` 行列坐标 `{ line, column }` 以及 `characterCount`（按 Unicode 码点计数）。 |
+| `locked` | `boolean` | 章节编辑器涵盖 Agent 锁定、协作错误或协作只读状态；笔记编辑器涵盖 Agent 锁定、用户手动锁定或 `read` 模式。 |
+| `mode` | `"edit" \| "source" \| "read"` | 仅笔记编辑器返回，表示当前 Markdown 编辑模式。 |
+
+当仅需要元数据而不想传输整篇正文时，可在声明式 `effects` 或 `OpenFic.call("host.editor.read", { summary: true })` 中传入 `{"summary": true}`：返回值会省略 `content`，提供 `contentLength`，并将 `selection.text` 截断为前 `1,000` 个字符。`window.OpenFic.editor.read()` 快捷方法不透传参数。
+
+## 编辑与控制方法
+
+所有修改类操作都要求声明 `editor.write` 权限。如果编辑器处于 Agent 锁定状态，除 `editor.setMode` 外的操作均会被拒绝。章节编辑器和笔记编辑器支持的方法范围有所不同：
+
+| 方法 | 参数 | 章节编辑器 | 笔记编辑器 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `editor.read` | `summary?` | 支持 | 支持 | 读取当前快照或摘要（需 `editor.read`）。 |
+| `editor.insert` | `text` | 支持 | 支持 | 在当前光标处插入文本。章节编辑器中含换行时会转换为 HTML 段落；笔记编辑器追加或插入 Markdown。 |
+| `editor.replaceSelection` | `text` | 支持 | 不支持 | 替换当前选区文本。 |
+| `editor.setContent` | `text` | 支持 | 支持 | 替换全文内容，受编辑器内容长度上限约束。 |
+| `editor.setSelection` | `from`, `to` | 支持 | 不支持 | 设置 ProseMirror 文档选区偏移。 |
+| `editor.focus` | 无 | 支持 | 不支持 | 聚焦编辑器。 |
+| `editor.save` | 无 | 支持 | 支持 | 立即触发保存。 |
+| `editor.undo` / `editor.redo` | 无 | 支持 | 不支持 | 执行撤销或重做。 |
+| `editor.setMode` | `mode` | 不支持 | 支持 | 切换笔记编辑模式（`"edit"` / `"source"` / `"read"`），锁定时仍可调用。**不在**声明式 `effects` 和 `OpenFic.editor` 中暴露，仅支持通过 `OpenFic.call("host.editor.setMode", { mode })` 调用。 |
+
+<Note>
+  章节编辑器修改命令返回更新后的 `EditorSnapshot`（`save` 返回 `null`），笔记编辑器所有编辑命令均返回 `null`。在章节编辑器中，`insert` 与 `replaceSelection` 底层共用 `insertContent`，传入空字符串 `""` 不会删除选区。调用修改类操作前建议先通过 `editor.read` 检查 `locked` 与 `mode`。
+</Note>
+
+### 编辑器事件
+
+只要**当前插件**声明了 `editor.read`，前端宿主就会向该插件派发 `editor.open`、`editor.selection` 和 `editor.close` 事件。注意 `editor.change` 事件目前仅由章节编辑器派发，笔记编辑器不触发 `editor.change`。需要在后端拦截并改写编辑内容时，请使用 `editor.change` 钩子，具体规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#编辑器变更钩子)。
+
+## 读取跨区域选区
+
+注册 [`menu.selection`](/plugin-sdk/ui/slots-and-overlays#选区菜单) 视图或调用 `selection.read` 需要声明 `selection.read` 权限。需注意 `OpenFic.selection.read()` 不会实时抓取页面选区，而是返回当前动作上下文中的 `selectionContext ?? null`——在 `sidebar.extensions`、`settings`、`editor.toolbar` 或独立 `app.overlay` 中直接调用会返回 `null`，仅在 `menu.selection` 及其打开的浮层中才有值。
+
+### SelectionSnapshot 结构
+
+空白选区时，整个 `SelectionSnapshot` 为 `null`（而不是 `text` 为 `null`）。非空时包含以下字段：
+
+| 字段 | 说明 |
+| :--- | :--- |
+| `text` | 选中的纯文本。 |
+| `source.kind` | 来源类型，取值见 [选区菜单](/plugin-sdk/ui/slots-and-overlays#选区菜单)。 |
+| `source.id` / `source.projectId` | 可选，标识来源实体和所属项目。 |
+| `bounds` | 选区在屏幕上的包围盒 `{ x, y, width, height }`。 |
+| `range` | 可选，从 `1` 开始计数的 `start` / `end` 行列坐标与 `characterCount`。 |
+| `target` | 可选，当右侧会话栏处于激活状态且项目匹配时，包含 `{ projectId, tabId, taskId }`，供引用操作定位目标对话。无项目的 `world-info` 不会包含 `target`。 |
+
+当 `source.kind === "agent-message"` 时，`source` 还会附带消息元信息：`role`（`user` / `assistant` / `tool` / `system`）、`messageType` 和 `toolName`。在子 Agent 场景下还会包含 `subagent` 对象，含 `childRunId`、`childThreadId`、`agentKey` 与 `agentNumber`。
+
+## 调用示例
+
+<Tabs>
+  <Tab title="声明式 effects">
+    ```python main.py
+    async def action(context, params):
+        if params["id"] == "wrap_quote":
+            return {
+                "effects": [{"method": "editor.read"}],
+                "next": "apply_wrap",
+            }
+        if params["id"] == "apply_wrap":
+            snapshot = (params.get("value") or [None])[0] or {}
+            selected = (snapshot.get("selection") or {}).get("text") or ""
+            if not selected:
+                return {"effects": [{"method": "ui.toast", "params": {"text": "请先选中一段文本"}}]}
+            return {
+                "effects": [
+                    {
+                        "method": "editor.replaceSelection",
+                        "params": {"text": f"「{selected}」"},
+                    }
+                ]
+            }
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const snapshot = await OpenFic.editor.read();
+    if (!snapshot.locked && snapshot.kind === "chapter") {
+      await OpenFic.editor.insert("\n\n");
+      await OpenFic.editor.save();
+    }
+    ```
+  </Tab>
+</Tabs>

@@ -1,0 +1,106 @@
+---
+title: "Python SDK"
+---
+
+插件后端入口通过 `register(host)` 注册扩展点，通过 `PluginContext` 访问宿主服务。运行机制与超时约束见 [运行生命周期](/plugin-sdk/fundamentals/lifecycle-and-context)。
+
+## 入口导出
+
+| 函数 | 必填 | 签名 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `register` | 是 | `def/async def register(host)` | 激活插件时调用，超时 `15s`。 |
+| `deactivate` | 否 | `def/async def deactivate()` | 停用、重载或卸载时调用，位于 `on_dispose` 回调之后，超时 `5s`。 |
+
+## Registration
+
+| 方法 | 命名 / 范围约束 | 所需权限 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `register_command(name, handler)` | `^[a-z][a-z0-9_.-]{0,79}$` | 无 | 支持同步 `def` 或 `async def handler(context, params)`。 |
+| `register_tool(name, description, schema, handler, *, category, display_name, access_level="write", icon=None, title=None, detail=None)` | `^[a-z][a-z0-9_]{0,39}$`；`schema` 为 Draft 2020-12 `object`，禁止外部 `$ref` | `agent.tools` | 暴露名为 `plugin_<id>_<name>`（`-` 转 `_`）。 |
+| `register_hook(event, handler, *, priority=0)` | `event` 属于 `EVENTS` | `agent.hooks`（`editor.change` 另需 `editor.read`） | `priority` 升序；`async def handler(context, data, next)`。 |
+| `register_graph(name, factory)` | `^[a-z][a-z0-9-]{0,39}$` | `agent.graph` | 对外 ID 为 `<plugin_id>/<name>`；`factory(context, model)` 返回带 `ainvoke` 的 Runnable。 |
+| `register_interval(seconds, handler)` | `5 <= seconds <= 86400` | `timers` | 每次触发使用独立数据库会话，超时 `60s`。 |
+| `on_dispose(callback)` | 可调用对象（同步或异步） | 无 | 停用时按 LIFO 顺序执行，单个超时 `5s`。 |
+
+## PluginContext
+
+| 成员 | 所需权限 | 主要方法 / 字段 |
+| :--- | :--- | :--- |
+| `plugin_id` | 无 | 当前插件 ID 字符串。 |
+| `settings` | 无 | 当前配置快照字典（含已解密的 `secret` 值）。 |
+| `runtime` | 无 | 只读运行元信息（已过滤 `_` 前缀及 `model_config` 中的敏感键）。 |
+| `require(capability)` | 无 | 未声明权限时抛出 `PermissionError`。 |
+| `call(method, params=None)` | 视方法而定 | 调用与前端桥接相同的公开 `sdk_call` 分发入口。 |
+| `data` | `projects.read` / `project.entities.read` | `list_projects()`、`project_entities(project_id)`。 |
+| `api` | `<resource>.read/write` | `request(method, path, *, json=None, query=None, form=None, files=None)`。 |
+| `resource(name)` | 对应资源读写权限 | `list(project_id=None, **query)`、`get(id)`、`create(values, project_id=None)`、`update(id, values)`、`delete(id)`。 |
+| `projects` / `chapters` / `notes` | 对应资源读写权限 | `resource(...)` 的快捷属性。 |
+| `assets` | `ui` | `read(name)`，返回 `{ name, mime, base64 }`（上限 `3 MiB - 4 KiB`）。 |
+| `providers` | `credentials.read` | `get_credential(provider_id) -> str \| None`，不支持 OAuth 提供商。 |
+| `storage` | `storage` | `get(key, default=None)`、`set(key, value)`、`delete(key)`、`keys(prefix="")`。 |
+| `secrets` | `secrets` | 同 `storage`，底层使用 Fernet 加密。 |
+| `files` | `files` | `read(name)`、`write(name, text)`、`delete(name)`、`list(name="")`。 |
+| `http` | `network` + `network_hosts` | `request(method, url, *, headers=None, json=None, body=None, form=None)`。 |
+| `oauth` | `network` + `secrets` | `start(*, authorization_url, token_url, client_id, client_secret="", scopes, extra=None)`。 |
+| `models` | `agent.models` | `create(model_id=None, **options)`、`complete(messages, model_id=None, **options)`、`invoke(model, messages)`。 |
+| `agent` | 视方法而定 | `tools()`（同步，`agent.invoke`）、`call_tool()`（`agent.invoke`）、`start`/`send`/`cancel`（`agent.invoke` + `sessions.write`）、`context_messages(messages, *, builtin=True)`（仅 `agent.hooks`）。 |
+| `emit(event, data)` | `events` | 广播 `plugin.<plugin_id>.<event>`，负载上限 `256,000` 字节。 |
+| `invalidate_ui(view_id=None)` | `ui` | 广播 `ui.invalidate`。 |
+| `log(message, level="info")` | 无 | 写入 `.logs/<plugin_id>.jsonl`，单条最长 `4,000` 字符。 |
+
+## sdk_call 方法索引
+
+`context.call(method, params)` 以及前端 `sdk.<method>` 共用同一套分发列表：
+
+| 方法名 | 对应后端实现 |
+| :--- | :--- |
+| `catalogue` | 返回 `{ version, capabilities, slots, events, ui, openapi, operations }`。 |
+| `ui.invalidate` | `context.invalidate_ui(params.get("viewId"))` |
+| `assets.read` | `context.assets.read(**params)` |
+| `api.request` | `context.api.request(**params)` |
+| `data.projects` | `context.data.list_projects()` |
+| `data.entities` | `context.data.project_entities(params["projectId"])` |
+| `storage.get/set/delete/keys` | 对应 `context.storage.*` |
+| `secrets.set/delete/keys` | 对应 `context.secrets.*`。`sdk_call` 无条件拒绝 `secrets.get`，Python 请直接调用 `await context.secrets.get(...)`。 |
+| `files.read/write/delete/list` | 对应 `context.files.*` |
+| `http.request` | `context.http.request(**params)` |
+| `oauth.start` | `context.oauth.start(**params)` |
+| `models.complete` | `context.models.complete(**params)` |
+| `agent.tools` / `agent.start` / `agent.send` / `agent.cancel` | 对应 `context.agent.*` |
+| `events.emit` | `context.emit(params["event"], params.get("data", {}))` |
+| `hooks.preview` | 预览触发除 `usage.recorded` 与 `turn.settled` 外的钩子（需 `agent.hooks`） |
+| `workflow.providers` | 列出已启用插件注册的所有工作流提供者（需 `agent.graph`）。 |
+| `workflow.select` | 为项目绑定或取消当前插件的工作流，需 `agent.graph` + `projects.read`，`provider` 传短图名。 |
+| `log` | `context.log(params["message"], params.get("level", "info"))` |
+
+## 宿主 HTTP 接口
+
+| 方法与路径 | 说明 |
+| :--- | :--- |
+| `GET /api/v1/plugins` | 获取 `api_version`、`sdk_version`、`slots` 与已安装插件列表。 |
+| `PUT /api/v1/plugins/order` | 更新插件排序。 |
+| `GET /api/v1/plugins/catalogue` | 获取完整权限、插槽、事件、声明式 UI 与业务路由目录。 |
+| `POST /api/v1/plugins` | 上传 ZIP 安装插件（需 `trusted=true`）。 |
+| `POST /api/v1/plugins/repository` | 从公开 GitHub 仓库或分支 URL 安装插件，需 `trusted=true`，支持可选 UUID `operation_id`。 |
+| `PUT /api/v1/plugins/{plugin_id}/package` | 原子更新插件包，需 `trusted=true`，支持可选 UUID `operation_id`。 |
+| `GET /api/v1/plugins/{plugin_id}/package` | 导出已安装插件 ZIP。 |
+| `PATCH /api/v1/plugins/{plugin_id}/enabled` | 启用或停用插件。 |
+| `POST /api/v1/plugins/{plugin_id}/reload` | 重新校验并热重载插件。 |
+| `PUT /api/v1/plugins/{plugin_id}/settings` | 校验并保存插件配置（触发 `ui.invalidate`）。 |
+| `GET /api/v1/plugins/{plugin_id}/logs` | 查询日志（支持 `minutes` `1..1440` 与 `limit` `1..1000`）。 |
+| `GET /api/v1/plugins/{plugin_id}/logs/download` | 下载纯文本 `.log` 文件。 |
+| `DELETE /api/v1/plugins/{plugin_id}/logs` | 清空日志。 |
+| `DELETE /api/v1/plugins/{plugin_id}` | 卸载插件并删除 `.data/<plugin_id>`。 |
+| `POST /api/v1/plugins/{plugin_id}/rpc` | 调用插件命令或 `sdk.*` 方法。 |
+| `POST /api/v1/plugins/{plugin_id}/views/{view_id}` | 申请 Iframe 视图票据并返回加载 URL。 |
+| `POST /api/v1/plugins/{plugin_id}/views/{view_id}/{operation}` | 声明式视图 `render`、`action`、`status` 接口。 |
+| `GET /api/v1/plugins/{plugin_id}/icon` | 获取根图标或视图图标（`view_id` 查询参数）。 |
+| `GET /api/v1/plugins/{plugin_id}/detail` | 获取 `detail` Markdown 文件。 |
+| `GET /api/v1/plugins/{plugin_id}/detail-images/{filename}` | 获取详情文档本地图片。 |
+| `GET /api/v1/plugins/{plugin_id}/assets/{filename}` | 获取公开资源文件。 |
+| `GET /api/v1/plugins/{plugin_id}/status-icon` | 获取状态栏 `asset` 图标（`path` 查询参数）。 |
+| `POST /api/v1/plugins/events/dispatch` | 派发前端防抖后的 `editor.change` 事件。 |
+| `GET /api/v1/plugins/sdk.js` / `sdk.d.ts` | 获取前端 SDK 脚本与 TypeScript 类型声明。 |
+| `GET /plugin-assets/{ticket}/sdk.js` | 获取带票据的 Iframe SDK 脚本。 |
+| `GET /plugin-assets/{ticket}/{plugin_id}/assets/{filename}` | 在票据作用域内加载 Iframe 页面与公开资源。 |
+| `GET /plugin-oauth/callback` | 插件 OAuth 2.0 PKCE 回调入口。 |

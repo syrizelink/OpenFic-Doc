@@ -1,0 +1,94 @@
+---
+title: "CLI 命令"
+---
+
+OpenFic 提供 `openfic plugin` 用于离线检查和打包插件，并在 `@openfic/plugin-devtools` 中提供 `openfic-plugin-ui` 用于独立检查声明式 CSS。调试流程与日志排查见 [CLI 与调试](/plugin-sdk/getting-started/cli-and-debugging)。
+
+## openfic plugin
+
+```bash
+openfic plugin check <source> [options]
+openfic plugin pack <source> --output <path> [options]
+```
+
+- `check` 接受插件源码目录或已打包的 ZIP 文件。
+- `pack` 仅接受插件源码目录，会先执行检查，通过后再输出确定性 ZIP。
+
+### 参数
+
+| 参数 | 适用命令 | 说明 |
+| :--- | :--- | :--- |
+| `source` | `check` / `pack` | 插件源码目录（`check` 也支持 ZIP）。 |
+| `--output <path>` | `pack`（必填） | 输出 ZIP 文件路径。 |
+| `--ui <file>` | `check` / `pack` | 额外的声明式 UI JSON fixture 文件，可重复传入。 |
+| `--run-checks` | `check` / `pack` | 仅对源码目录生效：执行 Ruff 和 `package.json` 的 `lint` / `type-check`（或 `typecheck`）脚本。 |
+| `--strict` | `check` / `pack` | 将 `warning` 诊断和 `not-run` 检查视为失败。 |
+| `--json` | `check` / `pack` | 输出 JSON 格式报告。 |
+
+### 退出码与报告结构
+
+- `0`：通过（无 `error`；开启 `--strict` 时同时无 `warning` 与 `not-run`）。
+- `1`：检查失败、参数不符合要求或打包校验未通过。
+
+```json
+{
+  "source": "/path/to/plugin",
+  "pluginId": "writing-tracker",
+  "diagnostics": [],
+  "checks": [],
+  "coverage": {
+    "staticNodes": 14,
+    "dynamicValues": 6,
+    "documents": 1,
+    "actionIdsChecked": 2,
+    "actionIdsUnverified": 0
+  },
+  "ok": true
+}
+```
+
+## openfic-plugin-ui
+
+```bash
+npx openfic-plugin-ui css [file.css|document.json]
+```
+
+路径参数可选：省略时从标准输入读取 `[[filename, stylesheet], ...]` JSON 数组。工具始终输出 JSON，使用与宿主相同的 PostCSS 编译器把被拒绝或过滤的规则以 `css.filtered` 警告输出；存在警告时退出码仍为 `0`，仅参数、JSON 或 I/O 错误返回 `1`。样式规则见 [声明式样式](/plugin-sdk/ui/scoped-css-and-devtools)。
+
+## 诊断码速查
+
+| 诊断码 | 级别 | 说明 |
+| :--- | :--- | :--- |
+| `package.invalid` | error | 压缩包体积、条目数、路径规范或 `plugin.json` 校验失败。 |
+| `frontend.asset` | error | Iframe HTML 引用的本地资源缺失或不在 `resources` 内。 |
+| `python.syntax` | error | Python 语法错误或非 UTF-8 编码。 |
+| `ui.command` | error / warning | 视图或状态栏命令未静态注册（存在动态注册或未找到任何静态 `register_command` 时降级为 warning）。 |
+| `ui.component` | error | 使用了未知声明式组件。 |
+| `ui.prop` / `ui.value` | error | 组件属性未知或字面量值不符合 schema。 |
+| `ui.capability` | error | 组件所需权限未声明。 |
+| `ui.asset` | error | `Image` / `Project.Image` 的 `asset` 缺失或不在 `resources` 内。 |
+| `ui.action.unverified` | warning | 事件 ID 未在静态识别的动作分支中出现。 |
+| `ui.document` | error | UI fixture 解析或校验失败。 |
+| `ui.dynamic` | warning | 含声明式视图但未提供任何 UI fixture。 |
+| `network.capability` | error | 调用 `context.http.request` 但缺少 `network` 权限。 |
+| `network.host` | error | 字面量 HTTP 主机未在 `network_hosts` 中声明。 |
+| `dev.config` | error | `plugin.dev.json` 配置非法或引用了不存在的视图/文件。 |
+| `css.filtered` | warning | PostCSS 编译器过滤或拒绝了某条声明式 CSS 规则。 |
+| `css.unavailable` / `css.not-run` | warning | 找不到或无法运行 `@openfic/plugin-devtools`。 |
+| `ruff.*` / `python.lint` | error | Ruff 报错或配置加载失败。 |
+| `python.lint.not-run` | warning | 环境未安装 Ruff。 |
+| `frontend.unconfigured` | warning | 存在 JS/TS 文件但缺少 `package.json`。 |
+| `frontend.config` | error | `package.json` 中的 `scripts` 非法。 |
+| `frontend.lint` / `frontend.types` | error | 前端 `lint` 或 `type-check` 脚本失败。 |
+| `frontend.lint.unconfigured` / `frontend.types.unconfigured` | warning | `package.json` 未配置对应脚本。 |
+| `checks.not-run` | error | 开启 `--strict` 且存在未执行的检查。 |
+
+## 打包约束
+
+| 项目 | 值 |
+| :--- | :--- |
+| 条目数量上限 | 打包最多 `512` 个文件；解压校验最多 `512` 个归档条目（含目录） |
+| 解压总大小上限 | `40 MiB` |
+| ZIP 压缩包大小 | `1 B` 至 `20 MiB` |
+| 归档时间戳 | 固定为 `2026-01-01 00:00:00` |
+| 自动忽略目录与后缀 | `.git`、`.venv`、`venv`、`node_modules`、`__pycache__`、`.pytest_cache`、`.ruff_cache`、`.mypy_cache`、`.openfic-dev`、`.pyc`、`.zip` |
