@@ -60,14 +60,18 @@
             "expanded": true,
             "pages": [
               "plugin-sdk/overview",
-              "plugin-sdk/getting-started/quickstart"
+              "plugin-sdk/getting-started/quickstart",
+              "plugin-sdk/getting-started/project-structure",
+              "plugin-sdk/getting-started/cli-and-debugging"
             ]
           },
           {
             "group": "核心基础",
             "expanded": true,
             "pages": [
-              "plugin-sdk/fundamentals/manifest-and-capabilities"
+              "plugin-sdk/fundamentals/manifest-and-capabilities",
+              "plugin-sdk/fundamentals/lifecycle-and-context",
+              "plugin-sdk/fundamentals/events-and-sync"
             ]
           }
         ]

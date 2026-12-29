@@ -1,0 +1,200 @@
+---
+title: "检查、打包与调试"
+sidebarTitle: "检查、打包与调试"
+---
+
+完成代码编写后，可以使用 `openfic plugin` 命令行工具进行离线检查与打包，再通过插件管理页或 API 完成安装、热重载和日志排查。
+
+## 静态检查
+
+`openfic plugin check` 同时支持插件源码目录和已打包的 ZIP 文件。默认模式下它只做离线静态分析，不会导入或执行任何插件 Python 代码。
+
+<CodeGroup>
+  ```bash 检查源码目录
+  openfic plugin check ./writing-tracker
+  ```
+
+  ```bash 检查已打包 ZIP
+  openfic plugin check ./dist/writing-tracker-0.1.0.zip
+  ```
+
+  ```bash 附带 UI fixture 与严格模式
+  openfic plugin check ./writing-tracker --ui ./fixtures/panel.json --run-checks --strict
+  ```
+
+  ```bash 输出 JSON 报告
+  openfic plugin check ./writing-tracker --json
+  ```
+</CodeGroup>
+
+### 常用参数
+
+| 参数 | 说明 |
+| :--- | :--- |
+| `--ui <file>` | 指定额外的声明式 UI JSON fixture 文件，可多次传入。 |
+| `--run-checks` | 仅对源码目录生效。执行 `ruff check` 以及插件 `package.json` 中的 `lint` / `type-check`（或 `typecheck`）脚本，不会自动安装依赖。仅建议用于受信任的源码。 |
+| `--strict` | 将所有 `warning` 级别诊断以及状态为 `not-run` 的检查视为失败，退出码为 `1`。 |
+| `--json` | 输出机器可读的 JSON 诊断报告。 |
+
+<Warning>
+  `--run-checks` 会直接执行插件目录中的 `npm run` 脚本和 Ruff 配置。检查来源不明的第三方插件时请勿开启此参数。
+</Warning>
+
+### 诊断码说明
+
+`openfic plugin check` 会依次验证压缩包结构、清单字段、HTML 资源引用、Python AST、声明式组件属性、字面量 HTTP 主机、UI fixture 和外部检查脚本。常见诊断码如下：
+
+| 诊断码 | 级别 | 含义 |
+| :--- | :--- | :--- |
+| `package.invalid` | error | 压缩包体积、条目限制、路径格式或 `plugin.json` 校验失败。 |
+| `frontend.asset` | error | Iframe HTML 引用的本地资源不存在，或未包含在 `resources` 中。 |
+| `python.syntax` | error | Python 源码存在语法错误或非 UTF-8 编码。 |
+| `ui.command` | error / warning | 声明式视图或状态栏引用的命令未通过静态 `register_command` 注册。存在动态注册时降级为 warning。 |
+| `ui.component` | error | 声明式节点使用了未知组件名。 |
+| `ui.prop` / `ui.value` | error | 组件使用了未知属性名，或字面量属性值不符合 schema。 |
+| `ui.capability` | error | 组件所需权限未在清单的 `capabilities` 中声明。 |
+| `ui.asset` | error | `Image` / `Project.Image` 的 `asset` 缺失或不在 `resources` 内。 |
+| `ui.action.unverified` | warning | 事件绑定使用的 action ID 未在静态识别的动作分支中出现。 |
+| `ui.document` | error | UI fixture 文件解析或 `UIDocument` 校验失败。 |
+| `ui.dynamic` | warning | 插件包含声明式视图但未提供任何 UI fixture。 |
+| `network.capability` | error | 调用 `context.http.request(...)` 但未声明 `network` 权限。 |
+| `network.host` | error | 字面量 HTTP URL 的主机名未出现在 `network_hosts` 中。 |
+| `dev.config` | error | `plugin.dev.json` 格式错误或引用了不存在的视图 / fixture。 |
+| `css.unavailable` / `css.not-run` | warning | 无法运行 `@openfic/plugin-devtools` 编译器，声明式 CSS 未完成检查。 |
+| `ruff.*` / `python.lint` | error | `--run-checks` 下 Ruff 报错或配置加载失败。 |
+| `python.lint.not-run` | warning | 环境中未安装 Ruff。 |
+| `frontend.unconfigured` | warning | 存在 JS/TS 文件但缺少 `package.json`。 |
+| `frontend.config` | error | `package.json` 中的 `scripts` 格式非法。 |
+| `frontend.lint` / `frontend.types` | error | `--run-checks` 下前端 `lint` 或 `type-check` 脚本失败。 |
+| `frontend.lint.unconfigured` / `frontend.types.unconfigured` | warning | `package.json` 未配置对应脚本。 |
+| `checks.not-run` | error | 开启 `--strict` 且存在未执行的检查（如未传入 `--run-checks`）。 |
+
+AST 检查会静态识别两类模式：
+
+- 任意返回 `{"type": first_arg, ...}` 的辅助函数（例如 `def node(kind, children=None, **props)`）会被识别为声明式节点构造器，并校验其组件名、属性和权限。
+- 模块顶层命名为 `CSS` 或 `STYLES` 的字符串常量会自动送入 PostCSS 编译器检查。
+
+### JSON 报告结构
+
+```json
+{
+  "source": "/path/to/writing-tracker",
+  "pluginId": "writing-tracker",
+  "diagnostics": [],
+  "checks": [
+    {
+      "name": "external lint/type-check",
+      "status": "not-run",
+      "reason": "Use --run-checks to execute project scripts and Ruff"
+    }
+  ],
+  "coverage": {
+    "staticNodes": 14,
+    "dynamicValues": 6,
+    "documents": 1,
+    "actionIdsChecked": 2,
+    "actionIdsUnverified": 0
+  },
+  "ok": true
+}
+```
+
+存在任意 `error` 时退出码为 `1`；开启 `--strict` 时存在任意 `warning` 或 `not-run` 检查也会返回 `1`。
+
+## 打包发布
+
+`openfic plugin pack` 仅接受源码目录，会先运行与 `check` 相同的检查；通过后按 `plugin.dev.json` 规则生成确定性的 ZIP 安装包：
+
+```bash
+openfic plugin pack ./writing-tracker --output ./dist/writing-tracker-0.1.0.zip
+```
+
+打包约束与宿主的解压校验完全一致：
+
+- 文件数量不超过 `512` 个。
+- 解压总大小不超过 `40 MiB`。
+- 压缩包大小 `1 B` 至 `20 MiB`。
+- 归档内时间戳固定为 `2026-01-01 00:00:00`，便于可重复构建。
+- 禁止符号链接和重复路径。
+
+在 CI 中可以结合 `--run-checks --strict` 把质量门禁放在打包前：
+
+```bash
+openfic plugin pack ./my-plugin --run-checks --strict --output ./dist/my-plugin.zip
+```
+
+## 安装、更新与重载
+
+### 两种安装来源
+
+| 来源 | 接口 | 规则 |
+| :--- | :--- | :--- |
+| 本地 ZIP 上传 | `POST /api/v1/plugins` | 需要表单字段 `file` 和 `trusted=true`。未确认信任会返回 `400`。 |
+| 公开 GitHub 仓库 | `POST /api/v1/plugins/repository` | 支持 `https://github.com/<owner>/<repo>` 或 `/tree/<branch>`。安装前会先拉取提交 SHA 和根目录 `plugin.json`（不超过 `1 MiB`）做预检，整个下载超时 `90s`，解压时自动剥离最外层仓库目录。 |
+
+### 原子更新与回滚
+
+通过 **设置 → 插件** 更新或调用 `PUT /api/v1/plugins/{plugin_id}/package` 时：
+
+1. 更新包内的 `id` 必须与已安装插件一致，否则返回 `400`。
+2. `version` 的数值元组必须严格大于当前版本，否则返回 `409`。
+3. 宿主会先在 `.install-*` 暂存目录解压校验，再停用旧版本并移至 `.backup-<id>`，最后原子替换新目录。
+4. 新旧版本中同名的 `settings` 字段值会保留并按新清单重新校验。
+5. 如果替换或激活失败，宿主会自动删除新目录、恢复 `.backup-<id>` 并重新激活旧版本，同时向日志写入回滚记录。
+
+### 开发期重载
+
+本地调试修改插件文件后，可以在插件详情页点击重载按钮，或调用：
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/plugins/writing-tracker/reload
+```
+
+重载会重新读取并校验 `plugin.json`、入口文件、详情文档和当前配置，卸载旧的 `sys.modules` 条目，递增 `reload_revision`，并在插件原本处于启用状态时重新调用 `register(host)`。
+
+## 日志与排错
+
+每个插件的日志独立保存在插件根目录的 `.logs/<plugin_id>.jsonl` 中。你可以在代码中记录日志：
+
+- 后端 Python：`context.log("sync finished", level="info")`（支持 `info` / `warning` / `error`，单条最长 `4000` 字符）。
+- 前端 Iframe：`await window.OpenFic.log("view ready", "info")`。
+- 宿主还会自动记录 `install`、`update`、`enable`、`disable`、`reload`、`configure`、`command`、`hook`、`timer`、`dispose` 和 `uninstall` 等事件。
+
+在 **设置 → 插件** 中选中插件并切换到 **日志** 标签页，可以按时间范围（`10 分钟`、`1 小时`、`6 小时`、`24 小时` 或全部）和行数（`100`、`200`、`500`、`1000` 或全部）筛选日志，开启实时跟踪、显示时间戳、下载 `.log` 文件或清空日志。
+
+<Frame>
+  ![插件日志面板展示安装、启用、重载、配置变更与异常记录](/images/screenshot/plugin-debug-logs.png)
+</Frame>
+
+<Note>
+  宿主在记录激活、重载错误时会自动调用脱敏函数：清单中标记 `secret: true` 的配置值、`Bearer` 令牌以及 JSON 中包含 `authorization`、`cookie`、`password`、`secret`、`credential`、`api_key`、`access_token`、`refresh_token`、`id_token`、`client_secret` 的字段都会替换为 `[redacted]`，错误文本截断至 `24000` 字符。
+</Note>
+
+### 常见问题
+
+| 现象 | 可能原因与处理方法 |
+| :--- | :--- |
+| 安装提示 `Plugin already installed; use Update`（409） | 同一 `id` 已存在，请使用更新入口并确保 `version` 严格递增。 |
+| 启用失败并停留在 `error` 状态 | 查看日志中的 `enable` 条目，常见原因是未声明能力（如注册工具缺 `agent.tools`）、视图引用了未注册命令，或 `register(host)` 超过 `15s`。 |
+| 命令执行返回 `422` 或超时 | 单个命令调用超时为 `120s`（前端 Iframe 桥接 `125s`），返回值 JSON 不超过 `4 MiB`。耗时任务建议拆批处理。 |
+| Iframe 页面突然提示票据过期 | 视图票据有效期为 `900s`（15 分钟），重新打开视图即可获取新票据。 |
+| 重载后旧代码或样式仍生效 | 确认修改的是宿主数据目录内已安装的插件副本而非源码目录，并在重载后刷新视图。 |
+
+## 下一步
+
+<Columns cols={2}>
+  <Card
+    title="生命周期与上下文"
+    icon="repeat"
+    href="/plugin-sdk/fundamentals/lifecycle-and-context"
+  >
+    深入了解 `register(host)`、`PluginContext` 以及宿主并发与超时约束。
+  </Card>
+  <Card
+    title="事件系统与状态同步"
+    icon="bolt"
+    href="/plugin-sdk/fundamentals/events-and-sync"
+  >
+    掌握后端钩子、自定义事件、视图刷新和协作锁同步机制。
+  </Card>
+</Columns>
