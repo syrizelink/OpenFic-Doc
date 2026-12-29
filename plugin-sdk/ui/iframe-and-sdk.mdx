@@ -1,0 +1,196 @@
+---
+title: "Iframe 视图与前端 SDK"
+sidebarTitle: "Iframe 视图与 SDK"
+---
+
+当插件需要自定义画布、关系图谱、复杂编辑器，或希望接入 React、Vue 等现有前端工程时，可以使用 Iframe 视图。页面运行在受限的沙箱环境中，通过宿主自动注入的 `sdk.js` 和 `window.OpenFic` 接口与主应用通信。
+
+## 沙箱与通信架构
+
+<Frame>
+  ![OpenFic Iframe 视图沙箱与 SDK 通信桥接](/images/plugin-sdk/iframe-bridge.png)
+</Frame>
+
+### 清单配置
+
+Iframe 视图的 `renderer` 默认为 `"iframe"`，`entry` 必须是位于 `resources` 公开目录内的 HTML 文件：
+
+```json plugin.json
+{
+  "id": "story-board",
+  "name": "故事板",
+  "version": "0.1.0",
+  "api_version": 1,
+  "resources": ["dist"],
+  "capabilities": ["ui", "chapters.read", "storage", "events"],
+  "views": [
+    {
+      "id": "board",
+      "title": "故事板",
+      "slot": "sidebar.extensions",
+      "renderer": "iframe",
+      "entry": "dist/index.html",
+      "height": 480
+    }
+  ]
+}
+```
+
+`height` 用于嵌入场景的初始高度，取值范围 `80` 至 `1600`，默认 `320`。
+
+### 票据加载与安全策略
+
+1. 前端宿主调用 `POST /api/v1/plugins/{plugin_id}/views/{view_id}` 申请一次性作用域票据（有效期 `900s`，全局最多 `4096` 张活动票据）。
+2. 宿主返回 `/plugin-assets/<ticket>/<plugin_id>/assets/<entry>` 作为 Iframe `src`，并在返回 HTML 时自动将 `<script src="/plugin-assets/<ticket>/sdk.js" crossorigin="anonymous"></script>` 注入到 `<head>` 中（若存在更早的 `<script>` 则插在其前）。
+3. Iframe 使用 `sandbox="allow-scripts"`，不包含 `allow-same-origin`，页面来源为 `origin === "null"`。
+4. 资源响应携带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff` 和以下 CSP：
+
+```text
+default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:;
+connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
+```
+
+<Note>
+  因为 `connect-src 'none'` 禁用了页面内直接 `fetch` 外部地址，所有业务数据读写、静态资源获取和外部 HTTP 请求都必须通过 `window.OpenFic` 桥接完成。
+</Note>
+
+## postMessage 通信协议
+
+宿主与 Iframe 之间使用 `protocol: "openfic.plugin.v1"` 的消息协议，并受以下规则约束：
+
+- **握手与上下文**：注入的 `sdk.js` 加载后会发送 `ready`，宿主校验来源后分配唯一 `channel` UUID 并回复 `init`，携带 `Context` 对象。握手超时为 `15s`。
+- **主题与语言同步**：每次收到 `init` 时，`sdk.js` 会自动更新页面根元素的 `data-theme`（`"light"` / `"dark"`）和 `lang` 属性，并派发本地 `context.changed` 事件。
+- **并发与超时**：每个 Iframe 视图最多同时存在 `8` 个在途请求（`inFlight`），单次调用超时为 `125s`（略高于后端命令的 `120s`）。
+- **参数上限**：`sdk.*` 和 `host.*` 调用参数不超过 `4 MiB`，自定义后端命令参数不超过 `64 KiB`。
+- **事件门禁**：仅声明 `editor.read` 的插件能收到 `editor.*` 事件；非编辑器事件需要声明 `events` 权限。
+
+## 使用 window.OpenFic 与 @openfic/plugin-sdk
+
+零构建页面可以直接使用全局 `window.OpenFic`（SDK 版本 `2.0.0`）；TypeScript 或框架项目可以从 OpenFic 仓库本地安装 `@openfic/plugin-sdk` 以获得完整类型定义：
+
+```bash
+npm install --save-dev /path/to/OpenFic/packages/plugin-sdk
+```
+
+常用界面与通用方法：
+
+| 方法 | 说明 |
+| :--- | :--- |
+| `OpenFic.ready` | Promise，解析为初始化后的 `Context`（含 `pluginId`、`projectId`、`theme`、`language`、`settings`、`capabilities`、`slot`）。 |
+| `OpenFic.call(method, params)` | 调用自定义后端命令（如 `"stats.compute"`）、`sdk.*` 或 `host.*` 方法。 |
+| `OpenFic.assets.read(name)` | 读取 `resources` 内的静态文件，返回 `{ name, mime, base64 }`，上限 `3 MiB - 4 KiB`。 |
+| `OpenFic.ui.toast(text)` | 在主应用显示提示消息。 |
+| `OpenFic.ui.confirm(text)` | 弹出确认对话框并返回布尔值。 |
+| `OpenFic.ui.copy(text)` | 复制文本到系统剪贴板。 |
+| `OpenFic.ui.download(name, text, mime)` | 触发浏览器文件下载。 |
+| `OpenFic.ui.navigate(path)` | 跳转至主应用站内路径（必须以单个 `/` 开头）。 |
+| `OpenFic.ui.openExternal(url)` | 在外部打开 `https://` 或本地回环地址。 |
+| `OpenFic.ui.resize(height)` | 仅嵌入视图有效，请求调整宿主容器高度（`0` 至 `1600`）。 |
+| `OpenFic.ui.setOverlayBounds(bounds)` | 仅无界面 `app.overlay` Iframe 有效，需要 `ui` 与 `ui.overlay`。 |
+| `OpenFic.ui.openOverlay(viewId, anchor)` | 打开同插件内的 `dialog` 或 `popover` 浮层，需要 `ui` 与 `ui.overlay`。 |
+| `OpenFic.ui.closeOverlay()` / `close()` | 关闭当前浮层或由宿主管理的弹窗。 |
+| `OpenFic.ui.context()` | 获取当前活动编辑器快照和主应用路径。 |
+| `OpenFic.ui.invalidate(viewId?)` | 触发声明式视图或状态栏刷新。 |
+
+业务数据（`projects`、`chapters`、`volumes`、`notes`、`characters`、`api.request`）、存储（`storage`、`secrets`、`files`）、网络（`http.request`）、模型与 Agent 调用同样直接挂载在 `window.OpenFic` 上。注意前端桥接**禁止**调用 `secrets.get`，只能写入、删除或列出键名。
+
+## 编写示例
+
+<Tabs>
+  <Tab title="零构建 HTML / JS">
+    ```html dist/index.html
+    <!doctype html>
+    <html lang="zh-CN">
+      <head>
+        <meta charset="utf-8" />
+        <title>故事板</title>
+        <style>
+          body { font-family: system-ui, sans-serif; margin: 16px; }
+          :root[data-theme="dark"] body { background: #141414; color: #f2f2f2; }
+        </style>
+      </head>
+      <body>
+        <h2 id="title">加载中...</h2>
+        <button id="refresh" type="button">刷新项目章节</button>
+        <ul id="list"></ul>
+        <script type="module" src="./app.js"></script>
+      </body>
+    </html>
+    ```
+
+    ```js dist/app.js
+    const titleEl = document.getElementById("title");
+    const listEl = document.getElementById("list");
+
+    async function load() {
+      const ctx = await window.OpenFic.ready;
+      if (!ctx.projectId) {
+        titleEl.textContent = "请先在工作区打开项目";
+        return;
+      }
+      const data = await window.OpenFic.data.entities(ctx.projectId);
+      titleEl.textContent = data.project.title;
+      listEl.innerHTML = data.chapters
+        .map((ch) => `<li>${ch.title}（${ch.word_count} 字）</li>`)
+        .join("");
+    }
+
+    document.getElementById("refresh").addEventListener("click", load);
+    window.OpenFic.on("data.changed", load);
+    load();
+    ```
+
+    HTML 中不要手动引入 `sdk.js`，宿主会在返回页面时自动注入正确路径。
+  </Tab>
+
+  <Tab title="Vite + TypeScript">
+    因为页面位于带票据的子路径下，打包时需要将 `base` 设为相对路径 `"./"`：
+
+    ```ts vite.config.ts
+    import { defineConfig } from "vite";
+
+    export default defineConfig({
+      base: "./",
+      build: {
+        outDir: "dist",
+        emptyOutDir: true,
+      },
+    });
+    ```
+
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    async function bootstrap() {
+      const ctx = await OpenFic.ready;
+      await OpenFic.ui.toast(`已打开视图：${ctx.slot}`);
+
+      OpenFic.on("context.changed", (next) => {
+        console.log("上下文更新:", next);
+      });
+    }
+
+    void bootstrap();
+    ```
+  </Tab>
+</Tabs>
+
+## 下一步
+
+<Columns cols={2}>
+  <Card
+    title="插槽、菜单与浮层"
+    icon="layout-panel-top"
+    href="/plugin-sdk/ui/slots-and-overlays"
+  >
+    查看 13 个界面插槽的挂载规则、`menu.selection` 与 `app.overlay` 完整用法。
+  </Card>
+  <Card
+    title="局部样式与 CSS 工具"
+    icon="palette"
+    href="/plugin-sdk/ui/scoped-css-and-devtools"
+  >
+    了解声明式 UI 的作用域样式编译与离线检查工具。
+  </Card>
+</Columns>

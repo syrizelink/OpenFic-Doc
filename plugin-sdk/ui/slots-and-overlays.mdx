@@ -1,0 +1,229 @@
+---
+title: "插槽、菜单与浮层"
+sidebarTitle: "插槽、菜单与浮层"
+---
+
+OpenFic 提供了 13 个界面插槽，覆盖扩展页、设置页、编辑器工具栏、状态栏、选区与对象右键菜单，以及应用级浮层。同一个插件可以按功能需要同时向多个插槽贡献视图或动作。
+
+## 扩展页与设置页
+
+| 插槽 | 路由 / 位置 | 图标要求 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `sidebar.extensions` | `/extensions/{pluginId}/{viewId}?projectId=...` | 相对图片路径，缺省回退根 `icon` | 支持声明式和 Iframe 两种模式，入口出现在左侧扩展栏。 |
+| `settings` | **设置** 面板中的独立菜单项 | 必填，支持 Lucide 图标名或相对图片路径 | 支持声明式和 Iframe，适合放复杂管理界面（简单配置项优先用清单的 `settings` 字段）。 |
+
+## 编辑器工具栏
+
+`editor.toolbar` 向章节和笔记编辑器的顶部工具栏添加紧凑按钮，仅支持 `"renderer": "declarative"` 和 `"presentation": "action"`。
+
+- 通过 `placement` 控制位置：`left-end`、`right-start` 或 `right-end`（默认）。
+- `icon` 填写 Lucide 图标名，悬停提示显示 `title`。
+- 按钮在 `onMouseDown` 时自动调用 `preventDefault()`，点击时不会丢失编辑器当前选区。
+- 触发动作时，宿主会自动在 `context.anchor` 中传入按钮屏幕矩形 `{ x, y, width, height }`，方便直接在该按钮下方弹出 `popover` 浮层。
+
+```json plugin.json
+{
+  "id": "quick-insert",
+  "title": "快捷插入",
+  "slot": "editor.toolbar",
+  "renderer": "declarative",
+  "presentation": "action",
+  "placement": "right-end",
+  "icon": "Sparkles",
+  "action": "toolbar.open"
+}
+```
+
+## 状态栏
+
+`statusbar`（应用底部状态栏）和 `editor.statusbar`（编辑器底部状态栏）都要求声明 `status` 命令，并且禁止在清单里设置 `icon`。
+
+| 模式 | `presentation` | 要求 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 纯展示 | `"none"` | 仅配置 `status`，禁止 `entry`、`render`、`action`、`showCloseButton` | 兼容 `iframe` 与 `declarative` 标识。 |
+| 可点击按钮 | `"action"` | 必须为 `"renderer": "declarative"` 且配置 `action` | 点击时携带 `context.anchor`，可返回 `effects` 或打开气泡。 |
+
+`status` 命令返回包含 `items` 数组的对象，支持三种片段：
+
+```python
+async def status(context, params):
+    return {
+        "items": [
+            {"type": "icon", "name": "Target"},
+            {"type": "text", "text": "目标 2000 字"},
+            # 也支持公开资源内的图片图标
+            # {"type": "asset", "path": "assets/badge.svg"},
+        ]
+    }
+```
+
+状态栏会随 `ui.invalidate` 或相关 `data.changed` 事件自动防抖（`50ms`）刷新，并在语言、主题或上下文变化时重新请求。
+
+## 选区菜单与对象右键菜单
+
+所有 `menu.*` 插槽都必须使用 `"renderer": "declarative"` 和 `"presentation": "action"`。
+
+### 选区菜单 menu.selection
+
+使用 `menu.selection` 必须在 `capabilities` 中声明 `selection.read`，并显式指定触发方式与文本来源：
+
+- `selectionTriggers`：`["selection", "contextmenu"]`（至少填写一项）。
+- `selectionSources`：`chapter`、`note`、`character`、`world-info`、`agent-message`、`agent-input`（至少填写一项）。
+
+动作触发时，后端会通过 `context.selection` 收到完整选区快照（`text`、`source`、`bounds`、`range` 及可选 `target`）。
+
+```json
+{
+  "id": "polish-selection",
+  "title": "润色选中段落",
+  "slot": "menu.selection",
+  "renderer": "declarative",
+  "presentation": "action",
+  "icon": "WandSparkles",
+  "selectionTriggers": ["selection", "contextmenu"],
+  "selectionSources": ["chapter", "note"],
+  "action": "selection.polish"
+}
+```
+
+### 对象右键菜单
+
+以下 6 个插槽会挂载到对应的列表右键菜单中：
+
+- `menu.chapter`（章节）
+- `menu.volume`（分卷）
+- `menu.note`（笔记）
+- `menu.note-category`（笔记分类）
+- `menu.character`（角色）
+- `menu.world-info-entry`（世界书条目）
+
+动作触发时，宿主会在 `params["context"]["menuTarget"]` 与 `params["value"]` 中同时传递：
+
+```json
+{
+  "kind": "menu.chapter",
+  "ids": ["chapter-id-1"],
+  "projectId": "project-id"
+}
+```
+
+`ids` 为数组，以兼容多选操作。
+
+## 应用浮层 app.overlay
+
+声明 `app.overlay` 视图需要同时拥有 `ui` 和 `ui.overlay` 权限。根据 `presentation` 不同，浮层有三种形态：
+
+| 形态 | `presentation` | 尺寸与定位 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 对话框 | `"dialog"` | 最大宽度 `640px`，最大高度 `calc(100dvh - 56px)` | 居中模态窗口，通过 `ui.openOverlay(viewId)` 打开。 |
+| 气泡弹出层 | `"popover"` | 宽度 `380px`，自动防溢出定位 | 打开时**必须**传入 `anchor` 矩形；源自工具栏时默认向下弹出，否则向上弹出。 |
+| 常驻后台 Iframe | 省略 | 固定定位，默认不占可视面积 | 仅支持 `iframe` 模式。可通过 `OpenFic.ui.setOverlayBounds({ x, y, width, height })` 自行定位，并监听 `ui.viewportChanged` 事件适配窗口尺寸。 |
+
+对于 `dialog` 和 `popover`，可通过 `showCloseButton: false` 隐藏右上角默认关闭按钮（默认显示）。浮层内返回 `ui.close` 效果或调用 `OpenFic.ui.close()` / `ui.closeOverlay()` 即可关闭。
+
+## 示例：工具栏按钮打开气泡浮层
+
+下面的片段演示一个工具栏按钮如何在点击后读取 `context.anchor`，打开同插件内的 `popover` 浮层，并在浮层内执行插入与关闭：
+
+```json plugin.json
+{
+  "id": "template-picker",
+  "name": "片段模板",
+  "version": "0.1.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "ui.overlay", "editor.write"],
+  "views": [
+    {
+      "id": "open-btn",
+      "title": "插入常用模板",
+      "slot": "editor.toolbar",
+      "renderer": "declarative",
+      "presentation": "action",
+      "placement": "right-end",
+      "icon": "LayoutTemplate",
+      "action": "toolbar.open"
+    },
+    {
+      "id": "picker",
+      "title": "选择模板",
+      "slot": "app.overlay",
+      "renderer": "declarative",
+      "presentation": "popover",
+      "render": "picker.render",
+      "action": "picker.action"
+    }
+  ]
+}
+```
+
+```python main.py
+async def toolbar_open(context, params):
+    anchor = (params.get("context") or {}).get("anchor")
+    return {
+        "effects": [
+            {
+                "method": "ui.openOverlay",
+                "params": {"viewId": "picker", "anchor": anchor},
+            }
+        ]
+    }
+
+
+async def picker_render(context, params):
+    return {
+        "tree": {
+            "type": "Flex",
+            "props": {"direction": "column", "gap": "2"},
+            "children": [
+                {
+                    "type": "Button",
+                    "props": {"onPress": "insert_scene"},
+                    "children": "插入场景分隔线",
+                },
+                {
+                    "type": "Button",
+                    "props": {"variant": "soft", "onPress": "close"},
+                    "children": "取消",
+                },
+            ],
+        }
+    }
+
+
+async def picker_action(context, params):
+    if params["id"] == "insert_scene":
+        return {
+            "effects": [
+                {"method": "editor.insert", "params": {"text": "\n\n***\n\n"}},
+                {"method": "ui.close"},
+            ]
+        }
+    if params["id"] == "close":
+        return {"effects": [{"method": "ui.close"}]}
+
+
+def register(host):
+    host.register_command("toolbar.open", toolbar_open)
+    host.register_command("picker.render", picker_render)
+    host.register_command("picker.action", picker_action)
+```
+
+## 下一步
+
+<Columns cols={2}>
+  <Card
+    title="声明式界面"
+    icon="blocks"
+    href="/plugin-sdk/ui/declarative-ui"
+  >
+    查阅渲染与交互协议、本地状态和全部 `effects` 方法。
+  </Card>
+  <Card
+    title="Iframe 视图与前端 SDK"
+    icon="app-window"
+    href="/plugin-sdk/ui/iframe-and-sdk"
+  >
+    了解如何构建自定义 Web 视图并与宿主桥接通信。
+  </Card>
+</Columns>

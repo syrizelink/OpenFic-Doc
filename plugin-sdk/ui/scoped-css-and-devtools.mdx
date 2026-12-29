@@ -1,0 +1,149 @@
+---
+title: "局部样式与 CSS 工具"
+sidebarTitle: "局部样式与 CSS 工具"
+---
+
+当 Radix Themes 组件属性不足以表达细节布局时，可以在声明式 `UIDocument` 中附加 `css` 字段。宿主会通过内置的 PostCSS 编译器净化样式、展平嵌套规则并把选择器限定在当前视图及其 Portal 内，不会影响主应用或其他插件。
+
+## 编译与作用域机制
+
+<Frame>
+  ![OpenFic 声明式 CSS 编译与作用域隔离流程](/images/plugin-sdk/css-scoping-pipeline.png)
+</Frame>
+
+宿主在渲染声明式视图时会为每个实例生成唯一标识 `<scope>`，并按以下顺序处理 `UIDocument.css`：
+
+1. **AST 净化**：解析 CSS 源码，移除注释、不受支持的 `@` 规则、危险属性及不安全的值函数。
+2. **嵌套展平**：使用 `postcss-nesting` 将嵌套规则与嵌套媒体查询展平为标准选择器。
+3. **选择器隔离**：将 `html`、`body`、`:root`、`:scope` 映射到 `[data-plugin-style-root="<scope>"]`，并在每个选择器末尾追加 `:where([data-plugin-style-root="<scope>"], [data-plugin-style-root="<scope>"] *)`（伪元素会插在伪元素之前）。
+4. **动画重命名**：将 `@keyframes` 名称改写为 `<scope>-kf<n>-<name>`，并同步改写 `animation`、`animation-name`、被它们引用的 CSS 变量以及节点行内 `style` 中的同名动画。
+5. **覆盖 Portal**：宿主为每个声明式视图单独挂载一个 `display: contents !important` 的 Portal 容器，并赋予相同的 `data-plugin-style-root` 属性，因此 `Dialog`、`Popover`、`Select`、`Tooltip` 等弹出层也能命中同一套局部样式。
+
+这套流程完全在纯 PostCSS 中完成，不依赖浏览器的原生 CSS `@scope` 或 CSSOM 替换接口。
+
+## 规则支持与配额限制
+
+| 分类 | 允许 | 拒绝或移除 |
+| :--- | :--- | :--- |
+| `@` 规则 | `@media`、`@supports`、`@container`、`@keyframes`（及 `-webkit-keyframes`） | `@import`、`@font-face`、`@property`、`@layer` 等其他规则 |
+| 属性 | 标准 CSS 属性与 `--*` 自定义属性 | `behavior`、`-moz-binding` 以及非法属性名 |
+| `url()` / `image-set()` | `http:` / `https:` URL 或 `data:image/(png\|jpeg\|gif\|webp\|avif);base64,...` | `javascript:`、`vbscript:`、`expression()`、未闭合函数及其他协议 |
+| 关键帧选择器 | `from`、`to` 和百分比 | 其他选择器 |
+
+样式大小与复杂度受以下上限约束：
+
+| 项目 | 上限 |
+| :--- | :--- |
+| `UIDocument.css` 源码大小 | `64 KiB`（UTF-8） |
+| 输入 AST 节点数 / 嵌套深度 | `8192` / `32` |
+| 单个选择器 AST 节点数 | `4096` |
+| 展平后规则总数 | `2048` |
+| 编译输出 CSS 长度 | `512 KiB` |
+| 单个节点 `props.style` 键数 | `128` |
+
+<Note>
+  超限或被拒绝的声明不会中断整个页面渲染；无效规则会被移除，并在开发工具和编译器诊断中报告警告。
+</Note>
+
+## 行内样式与主题变量
+
+除了 `UIDocument.css`，每个声明式节点还支持 `props.style` 对象，属性名可以使用驼峰式（如 `borderRadius`）或短横线式（如 `border-radius`）以及 `--*` 变量。行内样式同样经过 `safeCSSValue` 校验和动画名改写。
+
+在声明式视图中可以直接使用 Radix Themes 的语义变量（如 `var(--gray-a4)`、`var(--accent-9)`、`var(--space-3)`、`var(--radius-3)`），这样界面在浅色和深色主题之间切换时能自动保持可读的对比度。
+
+```python main.py
+CSS = """
+.goal-card {
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-3);
+  transition: border-color 150ms ease;
+
+  &:hover {
+    border-color: var(--accent-8);
+  }
+}
+
+@keyframes pulse-bar {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+.goal-bar {
+  animation: pulse-bar 2.4s ease-in-out infinite;
+}
+"""
+
+
+def render(context, params):
+    return {
+        "css": CSS,
+        "tree": {
+            "type": "Card",
+            "props": {"className": "goal-card", "size": "2"},
+            "children": [
+                {
+                    "type": "Progress",
+                    "props": {"className": "goal-bar", "value": 64},
+                }
+            ],
+        },
+    }
+```
+
+## 使用 @openfic/plugin-devtools 离线检查
+
+OpenFic 仓库中的 `packages/plugin-devtools` 导出了与宿主完全相同的 PostCSS 编译器及 CLI 工具 `openfic-plugin-ui`，不依赖 React 运行时。
+
+```bash
+npm install --save-dev /path/to/OpenFic/packages/plugin-devtools
+```
+
+可以对单独的 `.css` 文件或包含 `css` 字段的 UI fixture JSON 执行离线检查：
+
+<CodeGroup>
+  ```bash 检查 CSS 文件
+  npx openfic-plugin-ui css ./panel.css --json
+  ```
+
+  ```bash 检查 fixture 文档
+  npx openfic-plugin-ui css ./fixtures/panel.json --json
+  ```
+</CodeGroup>
+
+检查器会将所有被过滤或拒绝的规则以 `css.filtered` 警告输出：
+
+```json
+{
+  "diagnostics": [
+    {
+      "code": "css.filtered",
+      "message": "Only component styles, media/supports/container queries and keyframes are supported.",
+      "path": "./panel.css",
+      "level": "warning"
+    }
+  ]
+}
+```
+
+<Tip>
+  将顶层样式字符串命名为 `CSS` 或 `STYLES` 后，运行 `openfic plugin check` 时只要环境中能找到 `openfic-plugin-ui`（或在 OpenFic 源码仓库内执行），CLI 会自动同时检查这些常量与 UI fixture 中的 `css` 字段。
+</Tip>
+
+## 下一步
+
+<Columns cols={2}>
+  <Card
+    title="声明式界面"
+    icon="blocks"
+    href="/plugin-sdk/ui/declarative-ui"
+  >
+    回顾渲染与交互协议、组件解析规则、本地状态和 `effects` 方法。
+  </Card>
+  <Card
+    title="Iframe 视图与前端 SDK"
+    icon="app-window"
+    href="/plugin-sdk/ui/iframe-and-sdk"
+  >
+    需要完全自由的 HTML/CSS/JS、画布或前端框架时，使用沙箱 Iframe 视图。
+  </Card>
+</Columns>

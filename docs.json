@@ -73,6 +73,16 @@
               "plugin-sdk/fundamentals/lifecycle-and-context",
               "plugin-sdk/fundamentals/events-and-sync"
             ]
+          },
+          {
+            "group": "用户界面",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/ui/declarative-ui",
+              "plugin-sdk/ui/scoped-css-and-devtools",
+              "plugin-sdk/ui/iframe-and-sdk",
+              "plugin-sdk/ui/slots-and-overlays"
+            ]
           }
         ]
       }
