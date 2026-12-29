@@ -1,44 +1,39 @@
 ---
-title: "快速开始：编写你的第一个插件"
-sidebarTitle: "快速开始"
-description: "从零构建一个包含侧边栏声明式面板与编辑器状态栏的 OpenFic 插件，完成静态检查、打包与安装调试。"
+title: "快速开始"
 ---
 
-本教程将带你从零构建一个名为 **`writing-tracker`（写作目标与备忘）** 的声明式原生插件。完成后，它将具备以下功能：
+本文通过示例插件 `writing-tracker` 演示如何编写清单文件、实现后端逻辑并完成打包安装。该插件包含两部分功能：
 
-- 在左侧扩展栏展示当前项目的章节总数、累计字数与每日字数目标完成进度。
-- 提供可持久化的写作备忘输入框，支持回车保存与一键清空，并通过 Toast 通知结果。
-- 在编辑器底部状态栏显示目标字数提示，点击后读取当前打开文档的标题与字符数。
+- 在左侧扩展栏显示当前项目的章节数、累计字数和字数目标进度，并提供可保存的写作备忘。
+- 在编辑器底部状态栏显示目标字数，点击后提示当前打开文档的标题和字符数。
 
-整个插件仅包含 `plugin.json` 与 `main.py` 两个文件，无需安装 Node.js 或配置前端构建工具。
+这个插件使用声明式 UI，只包含 `plugin.json` 和 `main.py` 两个文件，不需要前端构建工具。
 
-## 前置准备
+## 准备工作
 
-在开始之前，请确认你已具备以下环境：
+- 已部署并可访问的 OpenFic，参考 [使用 Python](/installation/python) 或 [使用桌面应用](/installation/desktop)。
+- Python 3.12 或 3.13，用于运行 `openfic plugin` 命令。
+- 如后续需要离线检查声明式 CSS，可额外安装 Node.js 和仓库中的 `@openfic/plugin-devtools` 包。
 
-- 已在本地部署并可正常访问的 OpenFic（参见 [安装指南](/installation/python) 或 [桌面版](/installation/desktop)），且版本包含 `api_version: 1` 插件宿主。
-- Python 3.12 及以上版本（用于运行 `openfic plugin` 命令行工具）。
-- 可选：如需在本地离线校验声明式 CSS，可安装 Node.js 与仓库内的 `@openfic/plugin-devtools` 包。
-
-## 构建步骤
+## 编写插件
 
 <Steps>
   <Step title="创建插件目录">
-    OpenFic 不强制要求 `backend/` 或 `frontend/` 目录布局，所有文件路径均相对于 `plugin.json` 解析。只需新建一个目录，并放置两个文件：
+    OpenFic 不要求固定的 `backend/` 或 `frontend/` 目录，所有路径都相对于 `plugin.json` 解析。创建一个新目录并放入两个文件：
 
     ```lines
     writing-tracker/
-    ├── plugin.json    # 插件清单、权限、视图与设置项声明
-    └── main.py        # Python 入口，注册视图渲染与交互命令
+    ├── plugin.json    # 清单、权限、视图与配置项
+    └── main.py        # 后端入口，注册渲染与交互命令
     ```
 
     <Note>
-      插件安装后的运行目录名必须与清单中的 `id` 一致。本例中清单 `id` 为 `writing-tracker`，目录名也保持为 `writing-tracker`。
+      插件安装后的目录名必须和清单里的 `id` 一致，这里统一使用 `writing-tracker`。
     </Note>
   </Step>
 
-  <Step title="编写清单文件 plugin.json">
-    在 `writing-tracker/plugin.json` 中声明插件基本信息、入口文件、所需权限、用户可配置项与两个视图插槽：
+  <Step title="编写 plugin.json">
+    在 `writing-tracker/plugin.json` 中声明基本信息、入口文件、权限、配置项和两个视图：
 
     ```json plugin.json
     {
@@ -87,18 +82,16 @@ description: "从零构建一个包含侧边栏声明式面板与编辑器状态
     }
     ```
 
-    关键字段说明：
-
-    - `capabilities`：严格按最小权限声明——`ui` 用于声明式视图与 Toast 通知，`storage` 用于保存备忘，`project.entities.read` 用于读取项目与章节字数汇总，`editor.read` 用于点击状态栏时读取当前编辑内容。
-    - `settings`：定义整数型设置项 `daily_target`，OpenFic 会自动在 **设置 → 插件** 中渲染配置表单并完成范围校验。
-    - `views`：声明侧边栏视图 `panel`（绑定 `render` / `action` 命令）与编辑器状态栏按钮 `progress-status`（绑定 `status` / `action` 命令）。完整字段规范请参阅 [插件清单与权限模型](/plugin-sdk/fundamentals/manifest-and-capabilities)。
+    - `capabilities`：`ui` 用于声明式视图和 Toast 提示，`storage` 用于保存备忘，`project.entities.read` 用于读取项目和章节字数，`editor.read` 用于读取当前编辑器内容。
+    - `settings`：定义整数型配置项 `daily_target`。OpenFic 会在 **设置 → 插件** 中自动生成对应表单并做范围校验。
+    - `views`：声明侧边栏视图 `panel` 和编辑器状态栏按钮 `progress-status`。完整字段说明见 [插件清单与权限](/plugin-sdk/fundamentals/manifest-and-capabilities)。
   </Step>
 
-  <Step title="编写 Python 入口 main.py">
-    在 `writing-tracker/main.py` 中实现四个异步命令处理函数，并在 `register(host)` 中完成注册：
+  <Step title="编写 main.py">
+    在 `writing-tracker/main.py` 中实现四个异步命令处理函数，并在 `register(host)` 中注册：
 
     ```python main.py
-    """OpenFic 示例插件：写作目标与备忘（声明式原生 UI）。"""
+    """OpenFic 示例插件：写作目标与备忘。"""
 
 
     def node(kind, children=None, **props):
@@ -245,19 +238,19 @@ description: "从零构建一个包含侧边栏声明式面板与编辑器状态
         host.register_command("ui.status_click", status_click)
     ```
 
-    代码中有三个核心机制值得注意：
+    实现时需要注意三点：
 
-    1. **入口约定**：插件后端入口必须导出 `register(host)` 函数（支持同步或异步）；若需释放资源，可调用 `host.on_dispose(callback)` 或导出 `deactivate()`。
-    2. **单向数据流刷新**：状态变更写入 `context.storage` 后，调用 `context.invalidate_ui(view_id)` 通知前端宿主重新拉取最新渲染树（省略 `view_id` 则同时刷新该插件的所有声明式视图与状态栏）。
-    3. **两段式宿主副作用（`effects` + `next`）**：声明式命令运行在后端，无法直接访问浏览器中的编辑器内存状态。因此 `status_click` 先返回 `{"effects": [{"method": "editor.read"}], "next": "show_editor_count"}`；宿主经能力校验执行 `editor.read` 后，将结果数组作为 `params["value"]` 回传给同一动作命令的 `"show_editor_count"` 分支，最后再弹出 Toast 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
+    - **入口函数**：后端入口必须导出 `register(host)`，支持同步或异步函数。如果插件需要在停用时清理资源，可以调用 `host.on_dispose(callback)` 或导出 `deactivate()`。
+    - **刷新视图**：数据写入 `context.storage` 后，调用 `context.invalidate_ui(view_id)` 通知前端重新请求渲染树。如果不传 `view_id`，会刷新该插件的所有声明式视图和状态栏。
+    - **调用宿主能力**：后端命令无法直接访问浏览器里的编辑器状态，需要通过返回 `effects` 委托前端执行。上面的 `status_click` 先返回 `editor.read` 并指定 `next` 为 `show_editor_count`；宿主执行完 `editor.read` 后，会把结果数组作为 `params["value"]` 再次传给同一个动作命令，由后者返回 `ui.toast` 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
 
     <Tip>
-      按钮和图标名称（如 `Target`）必须来自宿主内置的 [Lucide Icons](https://lucide.dev/icons/) 集合；完整的组件与图标列表可通过 `GET /api/v1/plugins/catalogue` 接口查询。
+      图标名称如 `Target` 来自宿主内置的 [Lucide Icons](https://lucide.dev/icons/)。完整的组件和图标清单可以通过 `GET /api/v1/plugins/catalogue` 获取。
     </Tip>
   </Step>
 
-  <Step title="静态检查与打包">
-    在提交或安装插件前，使用 `openfic plugin check` 对源码目录执行静态校验，确认清单结构、命令注册、组件属性与权限声明均无错误：
+  <Step title="检查与打包">
+    使用 `openfic plugin check` 检查清单、命令注册、组件属性和权限声明，通过后用 `openfic plugin pack` 生成安装包：
 
     <CodeGroup>
       ```bash 静态检查
@@ -268,37 +261,35 @@ description: "从零构建一个包含侧边栏声明式面板与编辑器状态
       openfic plugin check ./writing-tracker --strict --json
       ```
 
-      ```bash 打包为可安装 ZIP
+      ```bash 打包为 ZIP
       openfic plugin pack ./writing-tracker --output ./dist/writing-tracker-0.1.0.zip
       ```
     </CodeGroup>
 
-    常用命令行选项：
+    常用参数：
 
-    | 选项 | 说明 |
+    | 参数 | 用途 |
     | :--- | :--- |
-    | `--ui <file>` | 额外指定声明式 UI JSON fixture 文件，执行完整文档结构校验（也可在 `plugin.dev.json` 中配置）。 |
-    | `--run-checks` | 额外运行插件目录中的 Ruff 与 `package.json` 中的 `lint` / `type-check` 脚本（仅在受信任源码上使用）。 |
-    | `--strict` | 将警告及未执行的检查视为失败（非零退出码），适合用于 CI。 |
-    | `--json` | 输出机器可读的 JSON 诊断报告。 |
+    | `--ui <file>` | 指定额外的声明式 UI JSON fixture 文件参与校验，也可配置在 `plugin.dev.json` 中。 |
+    | `--run-checks` | 执行插件目录里的 Ruff 以及 `package.json` 中的 `lint` / `type-check` 脚本。只建议用于受信任的源码。 |
+    | `--strict` | 将警告和未执行的检查也视为失败。 |
+    | `--json` | 输出 JSON 格式的检查结果。 |
 
     <Note>
-      默认情况下，`openfic plugin check` 仅执行离线 AST 与清单静态分析，**不会**导入或执行插件的 Python 代码。`openfic plugin pack` 会先执行检查，检查通过后才生成确定性的 ZIP 安装包，并自动跳过 `.git`、`node_modules`、`__pycache__` 等目录。
+      默认情况下，`openfic plugin check` 只做离线静态分析，不会导入或执行插件代码。`openfic plugin pack` 会先运行检查，通过后打包，并自动跳过 `.git`、`node_modules`、`__pycache__` 等目录。
     </Note>
   </Step>
 
-  <Step title="安装、启用与调试">
-    完成打包后，按以下流程在 OpenFic 中验证插件：
-
+  <Step title="安装与调试">
     1. 打开 OpenFic，进入 **设置 → 插件**。
-    2. 选择上传刚刚生成的 `writing-tracker-0.1.0.zip`（如已将插件发布到公开 GitHub 仓库，也可通过仓库 URL 安装）。
-    3. 阅读权限声明并勾选信任确认后完成安装。
-    4. 启用 **写作目标与备忘**，在插件配置区域修改 **字数目标** 并保存，观察左侧扩展栏与编辑器状态栏的变化。
+    2. 上传刚才生成的 `writing-tracker-0.1.0.zip`。如果插件已发布到公开 GitHub 仓库，也可以填写仓库 URL 安装。
+    3. 阅读权限清单并勾选信任确认后完成安装。
+    4. 启用 **写作目标与备忘**，在插件配置中修改 **字数目标** 并保存，即可在左侧扩展栏和编辑器状态栏看到变化。
 
-    开发过程中修改了代码文件后，可在插件管理界面触发**重载（reload）**，或在日志面板按时间范围筛选、下载 `<plugin-id>.log` 以排查异常堆栈。
+    修改插件代码后，可以在插件管理页触发重载，或在日志面板按时间范围筛选、下载日志文件查看异常信息。
 
     <Info>
-      如果你的插件使用 **Iframe 视图**，无需在 HTML 中硬编码 `sdk.js` 路径：OpenFic 会在返回视图 HTML 时自动向 `<head>` 注入运行时脚本。在 TypeScript 项目中可从 OpenFic 仓库本地安装 `packages/plugin-sdk`（`@openfic/plugin-sdk`）以获得完整的 `window.OpenFic` 类型提示。
+      如果插件包含 Iframe 视图，不需要在 HTML 中写死 `sdk.js` 路径，OpenFic 会在返回 HTML 时自动向 `<head>` 注入该脚本。TypeScript 项目可以从 OpenFic 仓库本地安装 `packages/plugin-sdk` 以获得 `window.OpenFic` 类型定义。
     </Info>
   </Step>
 </Steps>
@@ -307,17 +298,17 @@ description: "从零构建一个包含侧边栏声明式面板与编辑器状态
 
 <Columns cols={2}>
   <Card
-    title="插件清单与权限模型"
+    title="插件清单与权限"
     icon="shield-halved"
     href="/plugin-sdk/fundamentals/manifest-and-capabilities"
   >
-    深入了解 `plugin.json` 全部字段规则、13 个 UI 插槽配置矩阵、6 种设置项类型与最小权限列表。
+    查看 `plugin.json` 全部字段规则、插槽约束和权限定义。
   </Card>
   <Card
     title="插件系统概览"
     icon="sitemap"
     href="/plugin-sdk/overview"
   >
-    回顾双渲染宿主架构与后续规划的编辑器、数据服务和 Agent 扩展文档。
+    了解插件运行架构以及两种界面模式的区别。
   </Card>
 </Columns>
