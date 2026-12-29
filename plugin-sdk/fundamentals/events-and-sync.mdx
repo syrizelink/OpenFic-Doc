@@ -157,22 +157,3 @@ offAll();
 <Info>
   在插件开发中，如果使用了外部 HTTP 请求更新了远端状态，请主动调用 `context.invalidate_ui()` 或 `context.emit(...)`，因为宿主不会自动感知外部服务的变更。
 </Info>
-
-## 下一步
-
-<Columns cols={2}>
-  <Card
-    title="声明式界面"
-    icon="blocks"
-    href="/plugin-sdk/ui/declarative-ui"
-  >
-    了解渲染协议、组件解析、本地状态和 `effects` 动作调用。
-  </Card>
-  <Card
-    title="Iframe 视图与前端 SDK"
-    icon="app-window"
-    href="/plugin-sdk/ui/iframe-and-sdk"
-  >
-    查看沙箱安全策略、`postMessage` 桥接协议与 `window.OpenFic` 接口。
-  </Card>
-</Columns>

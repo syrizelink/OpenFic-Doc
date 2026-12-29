@@ -174,22 +174,3 @@ npx openfic-plugin-ui css ./panel.css --json
 ### 前端 package.json 脚本
 
 包含 JS/TS 文件的插件建议在 `package.json` 中声明 `lint` 和 `type-check`（或 `typecheck`）脚本。执行 `openfic plugin check --run-checks` 时，CLI 会自动运行这些脚本并汇总诊断结果。
-
-## 下一步
-
-<Columns cols={2}>
-  <Card
-    title="检查、打包与调试"
-    icon="terminal"
-    href="/plugin-sdk/getting-started/cli-and-debugging"
-  >
-    了解 `openfic plugin check/pack` 诊断码、安装更新回滚以及日志排查方式。
-  </Card>
-  <Card
-    title="插件清单与权限"
-    icon="shield-halved"
-    href="/plugin-sdk/fundamentals/manifest-and-capabilities"
-  >
-    查阅 `plugin.json` 的全部字段、插槽约束与权限清单。
-  </Card>
-</Columns>

@@ -179,22 +179,3 @@ curl -X POST http://127.0.0.1:8000/api/v1/plugins/writing-tracker/reload
 | 命令执行返回 `422` 或超时 | 单个命令调用超时为 `120s`（前端 Iframe 桥接 `125s`），返回值 JSON 不超过 `4 MiB`。耗时任务建议拆批处理。 |
 | Iframe 页面突然提示票据过期 | 视图票据有效期为 `900s`（15 分钟），重新打开视图即可获取新票据。 |
 | 重载后旧代码或样式仍生效 | 确认修改的是宿主数据目录内已安装的插件副本而非源码目录，并在重载后刷新视图。 |
-
-## 下一步
-
-<Columns cols={2}>
-  <Card
-    title="生命周期与上下文"
-    icon="repeat"
-    href="/plugin-sdk/fundamentals/lifecycle-and-context"
-  >
-    深入了解 `register(host)`、`PluginContext` 以及宿主并发与超时约束。
-  </Card>
-  <Card
-    title="事件系统与状态同步"
-    icon="bolt"
-    href="/plugin-sdk/fundamentals/events-and-sync"
-  >
-    掌握后端钩子、自定义事件、视图刷新和协作锁同步机制。
-  </Card>
-</Columns>

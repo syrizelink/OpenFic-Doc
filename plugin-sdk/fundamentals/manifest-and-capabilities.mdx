@@ -211,22 +211,3 @@ OpenFic 会根据 `settings` 在 **设置 → 插件** 中生成表单，并在�
 | `Network host not declared: <host>` | 请求主机不在白名单内 | 将主机名加入 `network_hosts` 后重载或更新插件。 |
 | `Plugin directory identity mismatch` | 目录名与清单 `id` 不一致 | 让两者保持一致。 |
 | `Update version must be newer than installed version` | 更新包版本号不高于当前已安装版本 | 递增 `version` 后重新打包上传。 |
-
-## 下一步
-
-<Columns cols={2}>
-  <Card
-    title="生命周期与上下文"
-    icon="repeat"
-    href="/plugin-sdk/fundamentals/lifecycle-and-context"
-  >
-    了解插件启停重载、`register(host)` 注册方法与 `PluginContext` 接口。
-  </Card>
-  <Card
-    title="事件系统与状态同步"
-    icon="bolt"
-    href="/plugin-sdk/fundamentals/events-and-sync"
-  >
-    掌握后端钩子、自定义广播事件以及前后端缓存同步机制。
-  </Card>
-</Columns>
