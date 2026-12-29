@@ -1,6 +1,5 @@
 ---
-title: "外部 HTTP 与 OAuth 授权"
-sidebarTitle: "外部 HTTP 与 OAuth 授权"
+title: "网络与 OAuth"
 ---
 
 插件默认不能访问外部网络。声明 `network` 权限并在 `plugin.json` 的 `network_hosts` 中列出目标主机名后，插件可以通过 `http.request` 发起受限请求，或结合 `secrets` 权限完成 OAuth 2.0 PKCE 授权。

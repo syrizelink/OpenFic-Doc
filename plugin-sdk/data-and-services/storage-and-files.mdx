@@ -1,6 +1,5 @@
 ---
-title: "隔离存储、密钥与文件"
-sidebarTitle: "隔离存储、密钥与文件"
+title: "本地存储"
 ---
 
 OpenFic 为每个插件提供相互隔离的数据持久化空间和静态资源读取接口。所有插件数据保存在 `<OPENFIC_DATA_DIR>/plugins/.data/<plugin_id>/` 下，升级和重载时会保留，卸载插件时会一并删除。

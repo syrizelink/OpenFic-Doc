@@ -84,7 +84,7 @@ title: "快速开始"
 
     - `capabilities`：`ui` 用于声明式视图和 Toast 提示，`storage` 用于保存备忘，`project.entities.read` 用于读取项目和章节字数，`editor.read` 用于读取当前编辑器内容。
     - `settings`：定义整数型配置项 `daily_target`。OpenFic 会在 **设置 → 插件** 中自动生成对应表单并做范围校验。
-    - `views`：声明扩展页面视图 `panel` 和编辑器状态栏按钮 `progress-status`。完整字段说明见 [插件清单与权限](/plugin-sdk/fundamentals/manifest-and-capabilities)。
+    - `views`：声明扩展页面视图 `panel` 和编辑器状态栏按钮 `progress-status`。完整字段说明见 [插件清单](/plugin-sdk/fundamentals/manifest-and-capabilities)。
   </Step>
 
   <Step title="编写 main.py">
@@ -335,14 +335,14 @@ title: "快速开始"
 
 <Columns cols={2}>
   <Card
-    title="项目结构与开发环境"
+    title="项目结构"
     icon="folder-tree"
     href="/plugin-sdk/getting-started/project-structure"
   >
     了解目录组织、`plugin.dev.json` 配置以及 TypeScript 与 CSS 工具链。
   </Card>
   <Card
-    title="检查、打包与调试"
+    title="CLI 与调试"
     icon="terminal"
     href="/plugin-sdk/getting-started/cli-and-debugging"
   >

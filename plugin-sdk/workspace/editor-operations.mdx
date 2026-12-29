@@ -1,6 +1,5 @@
 ---
-title: "编辑器读写与选区"
-sidebarTitle: "编辑器读写与选区"
+title: "编辑器操作"
 ---
 
 插件可以通过宿主提供的 `editor.*` 和 `selection.read` 接口读取或修改当前打开的章节与笔记内容，也可以获取跨区域的文本选区快照。声明式视图通过 `effects` 调用这些方法，Iframe 视图则通过 `window.OpenFic.editor` 与 `window.OpenFic.selection` 调用。
@@ -46,7 +45,7 @@ sidebarTitle: "编辑器读写与选区"
 
 ### 编辑器事件
 
-只要任意已启用插件声明了 `editor.read`，前端宿主就会在本地派发 `editor.open`、`editor.change`、`editor.selection` 和 `editor.close` 事件。需要在后端拦截并改写编辑内容时，请使用 `editor.change` 钩子，具体防抖与回写规则见 [事件系统与状态同步](/plugin-sdk/fundamentals/events-and-sync#编辑器变更钩子)。
+只要任意已启用插件声明了 `editor.read`，前端宿主就会在本地派发 `editor.open`、`editor.change`、`editor.selection` 和 `editor.close` 事件。需要在后端拦截并改写编辑内容时，请使用 `editor.change` 钩子，具体防抖与回写规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#编辑器变更钩子)。
 
 ## 读取跨区域选区
 
