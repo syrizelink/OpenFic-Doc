@@ -101,6 +101,16 @@
               "plugin-sdk/data-and-services/storage-and-files",
               "plugin-sdk/data-and-services/http-and-oauth"
             ]
+          },
+          {
+            "group": "Agent 扩展",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/agent/custom-tools",
+              "plugin-sdk/agent/runtime-hooks",
+              "plugin-sdk/agent/models-and-sessions",
+              "plugin-sdk/agent/custom-workflows"
+            ]
           }
         ]
       }

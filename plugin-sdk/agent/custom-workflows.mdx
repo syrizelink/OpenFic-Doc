@@ -1,0 +1,73 @@
+---
+title: "自定义工作流"
+---
+
+声明 `agent.graph` 权限后，插件可以通过 `host.register_graph(name, factory)` 注册自定义的 LangGraph 工作流图，并按项目维度切换使用插件提供的工作流替代默认流程。
+
+## 注册工作流工厂
+
+```python
+host.register_graph("outline-review", build_graph)
+```
+
+- `name` 必须匹配 `^[a-z][a-z0-9-]{0,39}$`，同插件内不能重复。
+- 对外完整 ID 为 `<plugin_id>/<name>`。
+- `factory(context, model)` 可以是同步或异步函数，必须返回一个带 `ainvoke` 方法的异步 Runnable（通常是编译后的 LangGraph `StateGraph`）。
+
+## 查询与切换项目工作流
+
+OpenFic 将每个项目选用的工作流记录在插件根目录的 `.workflows.json` 中。可以通过 SDK 方法列出和切换：
+
+| 方法 | 参数 | 说明 |
+| :--- | :--- | :--- |
+| `workflow.providers` | 无 | 返回所有已启用插件注册的工作流列表：`[{ "id": "<plugin>/<name>", "plugin": "<显示名>" }]`。 |
+| `workflow.select` | `projectId`, `provider` | 将指定项目切换到当前插件的 `provider`；传入 `null` / `None` 时恢复默认内置工作流。 |
+
+切换时会校验当前插件已声明 `agent.graph` 权限、目标 `projectId` 可访问（需对应 `projects.read` 权限），并且 `provider` 已在当前插件中注册。
+
+<Tabs>
+  <Tab title="Python 后端">
+    ```python
+    providers = await context.call("workflow.providers")
+    await context.call(
+        "workflow.select",
+        {"projectId": project_id, "provider": "outline-review"},
+    )
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts
+    await window.OpenFic.workflow.select(projectId, "outline-review");
+    // 恢复默认工作流
+    await window.OpenFic.workflow.select(projectId, null);
+    ```
+  </Tab>
+</Tabs>
+
+## 最小示例
+
+下面的示例演示如何在工作流工厂中构建单节点 `StateGraph`，并复用宿主的上下文组装与重试调用：
+
+```python main.py
+from langgraph.graph import END, START, StateGraph
+
+
+def build_graph(context, model):
+    async def respond(state):
+        messages = await context.agent.context_messages(state["messages"])
+        reply = await context.models.invoke(model, messages)
+        return {"messages": [reply]}
+
+    graph = StateGraph(dict)
+    graph.add_node("respond", respond)
+    graph.add_edge(START, "respond")
+    graph.add_edge("respond", END)
+    return graph.compile()
+
+
+def register(host):
+    host.register_graph("simple-react", build_graph)
+```
+
+对应的 `plugin.json` 需要包含 `"agent.graph"`、`"agent.hooks"` 和 `"agent.models"` 权限（如果还要在工作流内切换项目绑定，另需 `"projects.read"`）。

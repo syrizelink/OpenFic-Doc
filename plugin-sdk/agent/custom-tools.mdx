@@ -1,0 +1,103 @@
+---
+title: "自定义工具"
+---
+
+声明 `agent.tools` 权限后，插件可以通过 `host.register_tool(...)` 向 [智能体](/feature/agent) 注册自定义工具。工具会沿用宿主的审批流、变更日志和前端数据刷新机制，并且只有被明确勾选到某个 Agent 的工具列表后才会暴露给模型。
+
+## 注册工具
+
+```python
+host.register_tool(
+    name,
+    description,
+    schema,
+    handler,
+    *,
+    category,
+    display_name,
+    access_level="write",
+    icon=None,
+    title=None,
+    detail=None,
+)
+```
+
+| 参数 | 约束与说明 |
+| :--- | :--- |
+| `name` | 匹配 `^[a-z][a-z0-9_]{0,39}$`。实际暴露给模型的工具名为 `plugin_<id>_<name>`（插件 ID 中的 `-` 替换为 `_`）。 |
+| `description` | 提供给模型的工具用途说明。 |
+| `schema` | 合法的 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/schema) 对象，顶层 `type` 必须为 `"object"`，禁止外部 `$ref`。 |
+| `handler` | `async def handler(context, params)`，返回值可以是字符串或可 JSON 序列化的对象。 |
+| `category` / `display_name` | 必填非空字符串，用于在 **设置 → 智能体** 的能力面板中归类与展示。 |
+| `access_level` | `"write"`（默认）或 `"readonly"`，供工具权限审批判断。 |
+| `icon` | 可选，支持 Lucide 图标名或包内公开图片路径（`.png` / `.jpg` / `.jpeg` / `.webp` / `.svg`）。 |
+| `title` | 可选，工具调用卡片标题；缺省使用 `display_name`。 |
+| `detail` | 可选，调用卡片摘要：字符串（最长 `1024` 字符）或同步/异步函数 `(args, parsed_result) -> str \| None`（异步超时 `30s`）。 |
+
+<Note>
+  插件工具不会自动注入所有 Agent。需要在 **设置 → 智能体** 中勾选对应工具（写入 Agent 元数据的 `plugin_tools` 数组），模型才能看到并调用它。
+</Note>
+
+## 执行与 UI 元数据
+
+宿主通过 `PluginAgentTool` 适配器执行插件工具：
+
+1. 在 `host._lock` 锁保护下校验插件仍处于启用状态且工具已注册。
+2. 使用 `jsonschema` 校验模型传入的 `params`。
+3. 构造携带当前 Agent 运行态的 `PluginContext`，调用 `handler(context, params)` 并提交数据库事务。
+4. 非字符串返回值自动按 UTF-8 JSON 序列化。
+5. 调用完成后附带 `_openfic_plugin_tool` 元数据（`plugin_id`、`icon`、`title`、`detail`），用于在对话界面渲染工具卡片。
+
+## 调用内置工具
+
+在已激活的版本化 Agent 会话内，插件工具可以通过 `context.agent.call_tool(name, arguments)` 复用 OpenFic 内置工具：
+
+- 需要同时声明 `agent.invoke` 权限。
+- 必须在包含 `current_revision_id` 和 `session_id` 的活动会话中调用。
+- 只允许调用内置工具（禁止传入 `plugin_*` 名称）。
+- 嵌套调用会保留权限审批、`chapter/note/world_entry/character` 刷新钩子以及变更记录，同时抑制重复的模型回调输出。
+
+## 完整示例
+
+```python main.py
+def format_detail(args, result):
+    if isinstance(result, dict):
+        return f"统计项目 {args.get('project_id')}：{result.get('total_words', 0)} 字"
+    return None
+
+
+async def count_words(context, params):
+    project_id = params["project_id"]
+    entities = await context.data.project_entities(project_id)
+    chapters = entities.get("chapters", [])
+    total = sum(int(ch.get("word_count") or 0) for ch in chapters)
+    return {
+        "project_title": entities["project"]["title"],
+        "chapter_count": len(chapters),
+        "total_words": total,
+    }
+
+
+def register(host):
+    host.register_tool(
+        name="count_words",
+        description="统计指定项目的章节数量与总字数。",
+        schema={
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string", "description": "项目 ID"},
+            },
+            "required": ["project_id"],
+            "additionalProperties": False,
+        },
+        handler=count_words,
+        category="写作统计",
+        display_name="统计项目字数",
+        title="字数统计",
+        icon="Target",
+        access_level="readonly",
+        detail=format_detail,
+    )
+```
+
+对应的 `plugin.json` 需要声明 `["agent.tools", "project.entities.read"]`。
