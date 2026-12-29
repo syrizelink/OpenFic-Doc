@@ -92,6 +92,15 @@
               "plugin-sdk/workspace/tabs-and-navigation",
               "plugin-sdk/workspace/assistant-integration"
             ]
+          },
+          {
+            "group": "数据与外部服务",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/data-and-services/business-api",
+              "plugin-sdk/data-and-services/storage-and-files",
+              "plugin-sdk/data-and-services/http-and-oauth"
+            ]
           }
         ]
       }
