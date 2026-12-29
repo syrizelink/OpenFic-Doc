@@ -1,7 +1,6 @@
 ---
 title: "使用 Docker"
 icon: "docker"
-sidebarTitle: "使用 Docker"
 ---
 
 <Note>
@@ -111,6 +110,19 @@ docker run -d -p 8000:8000 -v "openfic:/data" \
 ```
 
 将`:X.Y.Z`替换为你需要固定的版本号，这会将容器锁定在选定的版本，并且永远不会更改。
+
+### 启用访问密码
+
+在公网服务器或局域网共享部署时，务必设置 `OPENFIC_AUTH_PASSWORD` 开启登录保护：
+
+```bash
+docker run -d -p 8000:8000 -v "openfic:/data" \
+  -e OPENFIC_AUTH_PASSWORD="your-strong-password" \
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
+```
+
+若通过 Nginx 或 Caddy 等反向代理对外提供 HTTPS 访问，请确认已开启 WebSocket 转发，否则实时协作与 Agent 对话状态无法正常推送。更多远程访问方案见 [远程访问](/operations/remote-access)。
 
 ## 更新
 

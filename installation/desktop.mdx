@@ -1,7 +1,6 @@
 ---
-title: "桌面应用"
+title: "使用桌面应用"
 icon: "desktop"
-sidebarTitle: "使用 桌面应用"
 ---
 
 <Note>
@@ -20,16 +19,24 @@ sidebarTitle: "使用 桌面应用"
 
 <Tabs>
   <Tab title="Windows">
-    按`win+R`后打`运行`窗口，输入`msinfo32`并回车。
+    按 `Win + R` 打开 **运行** 窗口，输入 `msinfo32` 并回车。
 
-    在打开的系统信息窗口中，左侧点选`系统摘要`后，在右侧找到`系统类型`字段：
+    在打开的系统信息窗口中，左侧点选 **系统摘要**，查看右侧的 **系统类型**：
 
-    - 基于 x64 ... → 选择`win-x86_64`
-    - 基于 ARM ... → 选择`win-aarch64`
+    - 基于 x64 → 选择 `win-x86_64`
+    - 基于 ARM → 选择 `win-aarch64`
+  </Tab>
+  <Tab title="macOS">
+    点击左上角苹果菜单 → **关于本机**：
+
+    - 芯片显示 **Apple M1 / M2 / M3 / M4** 系列 → 选择 `mac-aarch64`
+    - 处理器显示 **Intel** → 选择 `mac-x86_64`
   </Tab>
   <Tab title="Linux">
-  </Tab>
-  <Tab title="MacOS">
+    在终端运行 `uname -m`：
+
+    - 输出 `x86_64` → 选择 `linux-x86_64`
+    - 输出 `aarch64` 或 `arm64` → 选择 `linux-aarch64`
   </Tab>
 </Tabs>
 
@@ -69,12 +76,16 @@ sidebarTitle: "使用 桌面应用"
 
 <Steps>
   <Step title="下载新版本">
-    前往 [Github Release](https://github.com/syrizelink/OpenFic/releases/latest) 下载最新与你的系统架构相匹配的安装包
+    前往 [GitHub Releases](https://github.com/syrizelink/OpenFic/releases/latest) 下载与系统架构匹配的新安装包。
   </Step>
-  <Step title="安装">
-    完全关闭旧版桌面应用，然后安装或解压新版本至原路径
+  <Step title="覆盖安装">
+    完全关闭旧版桌面应用，再安装或解压新版本至原路径。
   </Step>
   <Step title="启动">
-    启动应用，等待本地实例完成更新即可
+    启动应用，等待本地实例自动完成匹配更新即可。
   </Step>
 </Steps>
+
+<Tip>
+  完成安装后，可直接前往 [连接模型提供商](/getting_started/provider) 接入你的模型服务。
+</Tip>

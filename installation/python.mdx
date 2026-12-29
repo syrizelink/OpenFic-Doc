@@ -1,7 +1,6 @@
 ---
 title: "使用 Python"
 icon: "python"
-sidebarTitle: "使用 Python"
 ---
 
 <Note>
@@ -99,13 +98,13 @@ sidebarTitle: "使用 Python"
     Linux/macOS：
 
     ```shellscript
-    source venv/bin/activate
+    source .venv/bin/activate
     ```
 
     Windows：
 
     ```shellscript
-    venv\Scripts\activate
+    .venv\Scripts\activate
     ```
   </Step>
   <Step title="安装 OpenFic">
@@ -133,7 +132,15 @@ sidebarTitle: "使用 Python"
 openfic serve --port 8080
 ```
 
-然后打开 [http://localhost:8080](http://localhost:8080)。
+然后打开 [http://localhost:8080](http://localhost:8080)。
+
+### 监听地址与访问密码
+
+默认仅监听本机 `127.0.0.1`。如需在局域网或服务器内暴露访问，可使用 `--host 0.0.0.0`，并建议配合 `--auth-password`（或环境变量 `OPENFIC_AUTH_PASSWORD`）开启登录密码保护：
+
+```bash
+openfic serve --host 0.0.0.0 --port 8000 --auth-password "your-strong-password"
+```
 
 ### 指定数据目录
 

@@ -1,0 +1,55 @@
+---
+title: "远程访问"
+---
+
+如果希望在手机、平板或其他电脑上访问家里的 OpenFic 实例，需要先启用 **应用密码保护**，再配合反向代理或内置的 **远程隧道** 创建公网访问地址。
+
+## 启用访问密码保护
+
+安全隧道强制要求开启密码认证，防止你的小说数据和模型密钥暴露在公网上：
+
+<Tabs>
+  <Tab title="Python CLI">
+    ```bash
+    openfic serve --host 0.0.0.0 --port 8000 --auth-password "your-strong-password"
+    ```
+  </Tab>
+  <Tab title="Docker">
+    ```bash
+    docker run -d -p 8000:8000 -v "openfic:/data" \
+      -e OPENFIC_AUTH_PASSWORD="your-strong-password" \
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest
+    ```
+  </Tab>
+  <Tab title=".env 文件">
+    在数据目录（默认为 `~/.openfic/.env`）中添加：
+
+    ```dotenv
+    OPENFIC_AUTH_PASSWORD=your-strong-password
+    ```
+  </Tab>
+</Tabs>
+
+启用后打开页面会先要求输入密码，勾选 **信任该设备** 后一段时间内无需重复登录。
+
+## 使用内置远程隧道
+
+<Note>
+  远程隧道为实验性功能，仅在已配置 `OPENFIC_AUTH_PASSWORD` 并重启服务端后可启动。
+</Note>
+
+打开 **设置 → 远程隧道**，选择 **Cloudflare** 或 **Ngrok** 作为隧道服务商（服务端需先安装对应客户端并点击 **刷新检测**）：
+
+<Frame>
+  ![设置中的远程隧道配置面板](/images/screenshot/guide-tunnels-settings.png)
+</Frame>
+
+| 连接模式 | 说明 |
+| :--- | :--- |
+| **快速** | 一键生成临时公网链接，适合偶发外出或手机扫码临时续写 |
+| **远程管理**（Cloudflare） | 绑定你在 Cloudflare 中管理的公网域名与 Tunnel Token（Token 加密保存），适合长期固定访问 |
+
+使用 **Ngrok** 时，需先在服务端配置 Ngrok Dashboard 获取的 Authtoken。
+
+启动隧道并显示 **已连接** 后，你可以直接点击 **复制地址**、**打开连接**，或点击 **显示二维码** 用手机扫码直接进入写作界面。

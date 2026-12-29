@@ -1,0 +1,30 @@
+---
+title: "联网搜索"
+---
+
+开启 **联网搜索** 后，Agent 在考据历史背景、专业术语或现实地点时可以主动搜索互联网并读取公开网页正文。
+
+<Frame>
+  ![设置中的联网搜索配置面板](/images/screenshot/guide-web-search-settings.png)
+</Frame>
+
+## 开启与配置步骤
+
+打开 **设置 → 联网搜索**：
+
+1. 开启 **启用联网搜索**（关闭后 `web_search` 工具不可用）。
+2. 选择 **搜索服务提供商** 并填写对应的 API Key 或实例地址。
+3. 按需设置 **搜索结果数量限制** 与 **域名过滤列表**（逗号分隔，例如 `example.com, example.org`）。
+4. 保存后，确认对应的 Agent（如 **Build** 或 **Explore**）已勾选 **联网搜索 / 网页读取** 能力。
+
+### 支持的搜索服务商
+
+OpenFic 支持以下 12 种搜索提供商，可按预算与网络环境选用：
+
+- **通用 API 服务**：`Brave`、`DeepSeek`、`Exa`、`Jina`（可自定义接口地址）、`Keenable`、`Perplexity`、`Serper`、`Tavily`、`You.com`、`智谱`（可选搜索引擎）。
+- **免密钥 / 自建方案**：`DDGS`（支持切换 DuckDuckGo、Bing/Brave、Wikipedia、Startpage 等后端）与 `SearXNG`（填入你的自建实例地址）。
+
+## 代理与内网访问说明
+
+- **信任代理环境**：如果服务器需要通过 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量访问外网搜索服务或目标网页，请开启该选项。
+- **绕过 SSRF 防护**：默认阻止网页读取工具访问本地或内网地址；仅在你明确需要让 Agent 读取受信任的内网知识库页面时开启。
