@@ -1,0 +1,76 @@
+---
+title: "UI Effects"
+---
+
+声明式动作命令可以返回 `UIActionResult`，由前端按顺序调用受权限校验的宿主方法。
+
+```json
+{
+  "effects": [
+    { "method": "editor.read" },
+    { "method": "ui.toast", "params": { "text": "正在读取" }, "discardResult": true }
+  ],
+  "next": "handle_snapshot"
+}
+```
+
+## 批次规则
+
+- 单批最多 `16` 个 `effect`，宿主会在执行前校验整批格式。
+- 单次用户交互最多连续执行 `4` 批（最多 `3` 次 `next` 续调）。
+- 设置 `next` 后，结果数组会作为 `params["value"]`（`event: "change"`）传回同一个 `action` 命令。
+- 单个条目设置 `"discardResult": true` 时，其在结果数组中对应位置为 `null`。
+
+## 编辑器与选区
+
+| 方法 | 权限 | 参数 | 返回值 |
+| :--- | :--- | :--- | :--- |
+| `editor.read` | `editor.read` | `summary?: boolean` | `EditorSnapshot`（或摘要对象） |
+| `editor.insert` | `editor.write` | `text: string` | 章节返回更新后快照，笔记返回 `null` |
+| `editor.replaceSelection` | `editor.write` | `text: string` | 更新后快照（仅章节编辑器） |
+| `editor.setContent` | `editor.write` | `text: string` | 章节返回更新后快照，笔记返回 `null` |
+| `editor.setSelection` | `editor.write` | `from: number, to: number` | 更新后快照（仅章节编辑器） |
+| `editor.focus` | `editor.write` | 无 | 更新后快照（仅章节编辑器） |
+| `editor.save` | `editor.write` | 无 | `null` |
+| `editor.undo` | `editor.write` | 无 | 更新后快照（仅章节编辑器） |
+| `editor.redo` | `editor.write` | 无 | 更新后快照（仅章节编辑器） |
+| `selection.read` | `selection.read` | 无 | `SelectionSnapshot \| null` |
+
+## 对话集成
+
+| 方法 | 权限 | 参数 | 返回值 |
+| :--- | :--- | :--- | :--- |
+| `assistant.fill` | `ui` | `text: string` | `null` |
+| `assistant.quote` | `ui` + `selection.read` | `prompt: string`（≤ `4000`）, `position?: "end" \| "last-caret"` | `null` |
+
+## 界面与浮层
+
+| 方法 | 权限 | 参数 | 返回值 |
+| :--- | :--- | :--- | :--- |
+| `ui.toast` | `ui` | `text: string`（截断至 `1000` 字符） | `null` |
+| `ui.confirm` | `ui` | `text: string` | `boolean` |
+| `ui.copy` | `ui` | `text: string` | `null` |
+| `ui.download` | `ui` | `name?: string, text?: string, mime?: string` | `null` |
+| `ui.navigate` | `ui` | `path: string`（以单个 `/` 开头） | `null` |
+| `ui.openExternal` | `ui` | `url: string`（`https://` 或本地回环） | `null` |
+| `ui.invalidate` | `ui` | `viewId?: string` | `null` |
+| `ui.context` | `ui` | 无 | `{ editor: EditorSnapshot \| null, pathname: string }` |
+| `ui.tools` | `ui` | 无 | `GET /agent/tools` 响应数据 |
+| `ui.close` | `ui` | 无 | `null`（仅宿主浮层内可用） |
+| `ui.openOverlay` | `ui` + `ui.overlay` | `viewId: string, anchor?: { x, y, width, height }` | `null`（`popover` 必传 `anchor`） |
+| `ui.closeOverlay` | `ui` + `ui.overlay` | 无 | `null` |
+
+## 标签页管理
+
+所有 `tabs.*` 方法均需要 `ui` 权限：
+
+| 方法 | 参数 | 返回值 |
+| :--- | :--- | :--- |
+| `tabs.list` | `area?: "editor" \| "sidebar"` | `TabsSnapshot` 或 `TabAreaState` |
+| `tabs.open` | `area, kind, entityId?, title?, activate?` | `TabInfo` |
+| `tabs.activate` | `area, tabId` | `TabInfo` |
+| `tabs.close` | `area, tabId` | `{ closedIds, activeTabId }` |
+| `tabs.closeOthers` | `area, tabId` | `{ closedIds, activeTabId }` |
+| `tabs.closeAll` | `area` | `{ closedIds, activeTabId }` |
+| `tabs.reorder` | `area, activeId, overId` | `TabInfo[]` |
+| `tabs.setLocked` | `area, tabId, locked` | `TabInfo`（仅 `editor` 支持） |

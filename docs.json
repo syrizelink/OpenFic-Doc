@@ -111,6 +111,16 @@
               "plugin-sdk/agent/models-and-sessions",
               "plugin-sdk/agent/custom-workflows"
             ]
+          },
+          {
+            "group": "API 参考",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/reference/python-sdk",
+              "plugin-sdk/reference/frontend-sdk",
+              "plugin-sdk/reference/ui-effects",
+              "plugin-sdk/reference/cli"
+            ]
           }
         ]
       }
