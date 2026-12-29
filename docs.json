@@ -132,10 +132,13 @@
     "href": "https://github.com/syrizelink/OpenFic"
   },
   "navbar": {
-    "primary": {
-      "type": "github",
-      "href": "https://github.com/syrizelink/OpenFic"
-    }
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/syrizelink/OpenFic",
+        "icon": "github"
+      }
+    ]
   },
   "contextual": {
     "options": [
