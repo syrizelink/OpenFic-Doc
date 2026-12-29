@@ -13,7 +13,7 @@ title: "快速开始"
 
 - 已部署并可访问的 OpenFic，参考 [使用 Python](/installation/python) 或 [使用桌面应用](/installation/desktop)。
 - Python 3.12 或 3.13，用于运行 `openfic plugin` 命令。
-- 如后续需要离线检查声明式 CSS，可额外安装 Node.js 和仓库中的 `@openfic/plugin-devtools` 包。
+- 如后续需要离线检查声明式 CSS，可额外安装 Node.js 和仓库中的 `@openfic/plugin-devtools` 包，见 [声明式样式](/plugin-sdk/ui/scoped-css-and-devtools)。
 
 ## 编写插件
 
@@ -251,9 +251,9 @@ title: "快速开始"
 
     实现时需要注意三点：
 
-    - **入口函数**：后端入口必须导出 `register(host)`，支持同步或异步函数。如果插件需要在停用时清理资源，可以调用 `host.on_dispose(callback)` 或导出 `deactivate()`。
-    - **刷新视图**：数据写入 `context.storage` 后，调用 `context.invalidate_ui(view_id)` 通知前端重新请求渲染树。如果不传 `view_id`，会刷新该插件的所有声明式视图和状态栏。
-    - **调用宿主能力**：后端命令无法直接访问浏览器里的编辑器状态，需要通过返回 `effects` 委托前端执行。上面的 `status_click` 先返回 `editor.read` 并指定 `next` 为 `show_editor_count`；宿主执行完 `editor.read` 后，会把结果数组作为 `params["value"]` 再次传给同一个动作命令，由后者返回 `ui.toast` 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
+    - **入口函数**：后端入口必须导出 `register(host)`，支持同步或异步函数。如果插件需要在停用时清理资源，可以调用 `host.on_dispose(callback)` 或导出 `deactivate()`，见 [运行生命周期](/plugin-sdk/fundamentals/lifecycle-and-context)。
+    - **刷新视图**：数据写入 `context.storage` 后，调用 `context.invalidate_ui(view_id)` 通知前端重新请求渲染树，见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#视图刷新与数据同步)。如果不传 `view_id`，会刷新该插件的所有声明式视图和状态栏。
+    - **调用宿主能力**：后端命令无法直接访问浏览器里的编辑器状态，需要通过返回 `effects` 委托前端执行，完整清单见 [UI Effects](/plugin-sdk/reference/ui-effects)。上面的 `status_click` 先返回 `editor.read` 并指定 `next` 为 `show_editor_count`；宿主执行完 `editor.read` 后，会把结果数组作为 `params["value"]` 再次传给同一个动作命令，由后者返回 `ui.toast` 提示。单次动作最多支持 4 批、每批最多 16 个 `effect`。
 
     <Frame>
       ![effects 与 next 两段式调用时序](/images/plugin-sdk/effects-sequence.png)
@@ -281,24 +281,17 @@ title: "快速开始"
       ```
     </CodeGroup>
 
-    常用参数：
-
-    | 参数 | 用途 |
-    | :--- | :--- |
-    | `--ui <file>` | 指定额外的声明式 UI JSON fixture 文件参与校验，也可配置在 `plugin.dev.json` 中。 |
-    | `--run-checks` | 执行插件目录里的 Ruff 以及 `package.json` 中的 `lint` / `type-check` 脚本。只建议用于受信任的源码。 |
-    | `--strict` | 将警告和未执行的检查也视为失败，需要配合 `--run-checks` 及 UI fixture 使用。 |
-    | `--json` | 输出 JSON 格式的检查结果。 |
+    常用参数如 `--ui`、`--run-checks`、`--strict` 和 `--json`，完整说明见 [CLI 命令](/plugin-sdk/reference/cli)。
 
     <Note>
-      默认情况下，`openfic plugin check` 只做离线静态分析，不会导入或执行插件代码。`openfic plugin pack` 会先运行检查，通过后打包，并自动跳过 `.git`、`node_modules`、`__pycache__` 等目录。
+      默认情况下，`openfic plugin check` 只做离线静态分析，不会导入或执行插件代码。本例没有提供 UI fixture，检查时会输出一条 `ui.dynamic` 警告，但不影响通过（`ok: true`）。`openfic plugin pack` 会先运行检查，通过后打包并自动跳过 `.git`、`node_modules`、`__pycache__` 等目录，可配合 [`plugin.dev.json`](/plugin-sdk/getting-started/project-structure#开发配置-plugindevjson) 自定义过滤规则。
     </Note>
   </Step>
 
   <Step title="安装与调试">
-    1. 打开 OpenFic，进入 **设置 → 插件**。
-    2. 上传刚才生成的 `writing-tracker-0.1.0.zip`。如果插件已发布到公开 GitHub 仓库，也可以填写仓库 URL 安装。
-    3. 阅读权限清单并勾选信任确认后完成安装。
+    1. 打开 OpenFic，进入 **设置 → 插件**。首次打开时需阅读风险警告并点击 **我已了解风险**。
+    2. 上传刚才生成的 `writing-tracker-0.1.0.zip` 完成安装。如果插件已发布到公开 GitHub 仓库，也可以填写仓库 URL 安装。
+    3. 安装后可在插件的 **信息** 标签页查看其申请的权限清单。
     4. 启用 **写作目标与备忘**，在插件配置中修改 **字数目标** 并保存。
 
     <Frame>
@@ -326,7 +319,7 @@ title: "快速开始"
     修改插件代码后，可以在插件管理页触发重载，或在日志面板按时间范围筛选、下载日志文件查看异常信息。
 
     <Info>
-      如果插件包含 Iframe 视图，不需要在 HTML 中写死 `sdk.js` 路径，OpenFic 会在返回 HTML 时自动向 `<head>` 注入该脚本。TypeScript 项目可以从 OpenFic 仓库本地安装 `packages/plugin-sdk` 以获得 `window.OpenFic` 类型定义。
+      如果插件包含 [Iframe 视图](/plugin-sdk/ui/iframe-and-sdk)，不需要在 HTML 中写死 `sdk.js` 路径，OpenFic 会在返回 HTML 时自动向 `<head>` 注入该脚本。TypeScript 项目可以从 OpenFic 仓库本地安装 `packages/plugin-sdk` 以获得 `window.OpenFic` 类型定义。
     </Info>
   </Step>
 </Steps>

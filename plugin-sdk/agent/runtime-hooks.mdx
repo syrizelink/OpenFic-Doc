@@ -27,11 +27,19 @@ title: "运行时钩子"
 
 ## 会话、工具与观测事件
 
-除了提示词组装链路，插件还可以挂载以下运行时事件：
+除了提示词组装链路，插件还可以挂载以下运行时事件。调度优先级、`next()` 隔离与 `observe` 超时规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#后端钩子)。
 
-- **会话与轮次中间件**：`session.start`、`session.end`、`turn.start`、`turn.step`、`turn.complete`、`prompt.submit`。
-- **工具与子代理中间件**：`tool.describe`、`tool.call`、`tool.result`、`agent.spawn`。
-- **提交后观测事件**：`usage.recorded` 和 `turn.settled`。这两个事件使用独立数据库会话异步触发，单插件超时 `3s`，异常只写入插件日志，返回值不会影响计费或运行结果。
+| 事件名 | 关键传入字段 | 可修改 / 控制字段 |
+| :--- | :--- | :--- |
+| `prompt.submit` | `text`、`context`、`quotes`、`projectId` | `drop`（中止并抛 `PermissionError`）、改写 `text`、向 `context` 追加 system 消息 |
+| `turn.step` | `agent`、`iteration` | `model`（覆写本步使用的模型 ID） |
+| `tool.describe` | `tool`、`description`（仅 `iteration_count == 0` 触发） | 改写 `description` 并重新绑定工具 |
+| `tool.call` | `tool`、`input`、`projectId` | `deny`（抛 `PermissionError`）、改写 `input`（重新校验并过审批）、`result`（短路返回） |
+| `tool.result` | `tool`、`input`、`result` | 改写 `result` |
+| `agent.spawn` | `agent`、`agentId`、`projectId` | `deny`、`model`（覆写子 Agent 模型） |
+| `session.start` / `turn.start` / `turn.complete` | 会话与轮次上下文 | 中间件透传或拦截 |
+| `session.end` | 含 `reason: "cancel"` | 目前仅在会话取消时派发 |
+| `usage.recorded` / `turn.settled` | snake_case 用量 / 结算快照 | 提交后异步观测者，返回值无效 |
 
 ## 开发期预览钩子
 

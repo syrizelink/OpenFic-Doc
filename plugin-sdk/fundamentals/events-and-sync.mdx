@@ -31,12 +31,14 @@ OpenFic 在后端钩子、实时通知队列和前端视图之间维护了一套
 | 会话与轮次 | `turn.settled` / `usage.recorded` | 观测者 | 提交后异步通知，返回值不会影响计费或运行结果。 |
 | 上下文与提示词 | `context.build` | 中间件 | 构建发往模型的消息数组时触发。 |
 | 上下文与提示词 | `prompt.submit` | 中间件 | 用户提交提示词时触发。 |
-| 上下文与提示词 | `prompt.compose` / `prompt.section` / `prompt.context` | 中间件 | 依次组装 system 段落、处理单段文本和最终消息 / 附加块。 |
-| 工具与子代理 | `tool.describe` / `tool.call` / `tool.result` | 中间件 | 描述、调用和返回 Agent 工具时触发。 |
-| 工具与子代理 | `agent.spawn` | 中间件 | 主 Agent 派发子 Agent 时触发。 |
-| 编辑器与数据 | `editor.change` | 中间件 | 前端编辑内容变更后经 `250ms` 防抖触发。修改 `content` 需额外声明 `editor.write`。 |
-| 编辑器与数据 | `data.changed` | 中间件 + 广播 | 插件通过 `BusinessAPI` 完成非 GET 写入提交后触发。 |
-| 声明式 UI | `ui.render` / `ui.press` / `ui.input` / `ui.select` | 中间件 | 声明式 UI 渲染和交互事件的钩子事件名。 |
+| 上下文与提示词 | `prompt.compose` / `prompt.section` / `prompt.context` | 中间件 | 依次组装 system 段落、处理单段文本和最终消息或附加块，见 [运行时钩子](/plugin-sdk/agent/runtime-hooks)。 |
+| 工具与子 Agent | `tool.describe` / `tool.call` / `tool.result` | 中间件 | 描述、调用和返回 Agent 工具时触发。 |
+| 工具与子 Agent | `agent.spawn` | 中间件 | 主 Agent 派发子 Agent 时触发。 |
+| 编辑器与数据 | `editor.change` | 中间件 | 章节编辑内容变更后经 `250ms` 防抖触发。修改 `content` 需额外声明 `editor.write`。 |
+| 编辑器与数据 | `data.changed` | 中间件 + 广播 | 成功提交非 GET `/api/v1/*` 写入后触发，排除 `/api/v1/plugins*` 和 `/api/v1/auth*`。 |
+| 声明式 UI | `ui.render` / `ui.press` / `ui.input` / `ui.select` | 已注册名 | 存在于钩子白名单中（可用于 `hooks.preview`），但常规声明式渲染与交互**不会**派发这 4 个事件。 |
+
+`data.changed` 有两个来源：插件通过 [`BusinessAPI`](/plugin-sdk/data-and-services/business-api) 写入时会携带 `{"resource", "path", "method"}`；宿主 `PluginEventsMiddleware` 捕获的普通应用写入仅携带 `{"path", "method"}`，不含 `resource` 字段。
 
 ### 中间件签名与执行规则
 
@@ -61,9 +63,9 @@ def register(host):
 
 - **执行顺序**：按 `priority` 升序排列，数值越小越先进入；同一个插件内按注册顺序执行。
 - **单次调用 `next()`**：每个钩子内最多调用一次 `next(value)`，重复调用会抛出 `ValueError`。不传参数时透传原数据。
-- **深拷贝隔离**：传给每个钩子的 `data` 和从 `next()` 返回的结果都会深拷贝，避免未显式返回时意外污染共享对象。
+- **深拷贝隔离**：传给每个钩子的 `data` 会深拷贝；`next()` 直接返回下游处理器的 `result`，宿主仅在内部留存一份深拷贝用于 `editor.write` 基线比对。
 - **防重入保护**：同一插件如果已在当前调用栈上执行某个钩子，嵌套派发时会被自动跳过。
-- **超时与错误**：普通 `dispatch` 单插件超时 `30s`，抛错会记录到日志并向上抛出；观测事件 `usage.recorded` 和 `turn.settled` 使用独立会话，单插件超时 `3s`，异常只写日志不会中断主流程。
+- **超时与错误**：普通 `dispatch` 单插件超时 `30s`，抛错会记录到日志并向上抛出。观测事件 `usage.recorded` 和 `turn.settled` 使用独立会话，忽略 `priority` 按插件顺序执行且不调用 `session.commit()`，单插件超时 `3s`，异常只写日志不会中断主流程；`hooks.preview` 明确拒绝这两个事件。
 
 ### 编辑器变更钩子
 
@@ -84,7 +86,7 @@ context.emit("word-goal.reached", {"projectId": project_id, "words": 2050})
 # 实际广播事件名：plugin.<plugin_id>.word-goal.reached
 ```
 
-事件负载经 `bounded_json` 校验，最大 `256 KiB`。
+事件负载经 `bounded_json` 校验，最大 `256,000` 字节。
 
 ### 前端订阅与发送
 
@@ -105,7 +107,7 @@ const offAll = OpenFic.on("*", (data, eventName) => {
   console.debug("事件:", eventName, data);
 });
 
-// 触发后端自定义事件（需要 events 权限）
+// 触发后端自定义事件（需要 events 权限，会自动加上 plugin.<plugin_id>. 前缀）
 await OpenFic.events.emit("panel.opened", { source: "toolbar" });
 
 // 页面销毁前取消订阅
@@ -114,16 +116,21 @@ offGoal();
 offAll();
 ```
 
-前端宿主还会派发以下内置本地事件：
+除 `context.changed`、`*` 和 `ui.viewportChanged` 外，Iframe 接收事件必须声明对应权限：接收 `editor.*` 事件需要**当前插件**声明 `editor.read`；接收其余事件（包括 `data.changed`、`ui.invalidate`、`oauth.connected` 以及插件自身的 `plugin.<id>.*` 事件）需要声明 `events`。
 
-| 事件名 | 触发时机 |
-| :--- | :--- |
-| `context.changed` | 宿主发送或更新 `init` 上下文时（同时自动同步 `data-theme` 和 `lang` 属性）。 |
-| `editor.open` / `editor.close` | 有启用插件声明 `editor.read` 时，随编辑器打开与关闭触发。 |
-| `editor.change` | 编辑器内容或选区变化时触发。 |
-| `data.changed` | 插件写入提交后或 Socket.IO 触发全局重同步时派发。 |
-| `ui.invalidate` | 插件调用 `context.invalidate_ui()`、保存配置或后端发送刷新指令时触发。 |
-| `*` | 通配订阅，回调参数为 `(data, eventName)`。 |
+前端宿主派发的内置事件如下：
+
+| 事件名 | 所需权限 | 触发时机 |
+| :--- | :--- | :--- |
+| `context.changed` | 无 | 宿主发送或更新 `init` 上下文时，同时同步 `data-theme` 和 `lang` 属性。 |
+| `ui.viewportChanged` | 无 | 无界面 `app.overlay` Iframe 视口尺寸变化时触发，见 [界面插槽](/plugin-sdk/ui/slots-and-overlays#浮层与后台视图)。 |
+| `editor.open` / `editor.close` | `editor.read` | 随编辑器打开与关闭触发。 |
+| `editor.change` | `editor.read` | 章节编辑器内容变化时触发，见 [编辑器操作](/plugin-sdk/workspace/editor-operations)。 |
+| `editor.selection` | `editor.read` | 编辑器选区变化时触发，见 [编辑器操作](/plugin-sdk/workspace/editor-operations)。 |
+| `data.changed` | `events` | 应用或插件写入提交后，以及全局重同步时派发。 |
+| `ui.invalidate` | `events` | 调用 `context.invalidate_ui()` 或保存配置后触发。 |
+| `oauth.connected` | `events` | OAuth 2.0 PKCE 授权完成后广播，见 [网络与 OAuth](/plugin-sdk/data-and-services/http-and-oauth)。 |
+| `*` | 无 | 通配订阅，回调参数为 `(data, eventName)`。 |
 
 ## 视图刷新与数据同步
 
@@ -138,19 +145,15 @@ offAll();
 
 ### 协作锁与工作区缓存同步
 
-插件通过 `context.api`（或 `chapters` / `notes` / `projects` 快捷客户端）发起 `PATCH` 修改 `chapters`、`notes`、`world-info-entries` 或 `characters` 的正文内容时，如果系统开启了协作编辑：
-
-1. `BusinessAPI` 会自动获取对应实体的 `document_lock`。
-2. 走协作编辑服务提交变更并发布实时文档更新。
-3. 事务提交后广播 `data.changed` 并执行后端 `data.changed` 钩子。即便后续钩子抛错，已提交的业务写入也不会回滚。
+插件通过 [`BusinessAPI`](/plugin-sdk/data-and-services/business-api#协作编辑锁) 修改受保护实体的正文或描述时，宿主会自动获取协作锁并在提交后触发 `data.changed`。即便后续钩子抛错，已提交的业务写入也不会回滚。
 
 前端 `PluginRuntime` 收到 `data.changed` 后，会以 `50ms` 窗口合批失效对应的 TanStack Query 缓存（包括目录树、搜索索引和右侧选择器候选）。对于当前打开的章节或笔记编辑器，它只拉取远端实体并在远端 `updatedAt` 更新时合并，避免重建编辑器实例打断输入。
 
 ### 通知队列与重连恢复
 
-后端维护了一个容量上限为 `500` 的异步通知队列。当 Socket.IO 推送积压导致队列满载，或前端重新建立 Socket.IO 连接时，宿主会下发 `plugins:resync` 事件：
+后端维护了一个容量上限为 `500` 的异步通知队列。当 Socket.IO 推送积压导致队列满载时，宿主会清空队列并下发 `plugins:resync` 事件；前端在 Socket.IO 重新建立连接时，也会在本地执行重同步逻辑：
 
-- 前端重新拉取插件列表、Agent 工具清单、Iframe 视图 URL 和声明式视图数据。
+- 重新拉取插件列表、Agent 工具清单、Iframe 视图 URL 和声明式视图数据。
 - 本地派发 `data.changed`（`{ "resync": true }`），让视图与编辑器缓存恢复一致。
 
 <Info>

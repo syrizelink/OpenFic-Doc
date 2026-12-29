@@ -60,14 +60,14 @@ OpenFic 的 `PluginHost` 负责单实例的插件发现、安装替换、启停�
 
 `register(host)` 收到的 `host` 对象提供 6 个注册方法：
 
-| 方法 | 所需权限 | 说明与约束 |
-| :--- | :--- | :--- |
-| `register_command(name, handler)` | 无 | 注册 RPC / 视图命令。名称匹配 `^[a-z][a-z0-9_.-]{0,79}$`，同插件内不能重复。 |
-| `register_tool(name, description, schema, handler, *, category, display_name, access_level="write", icon=None, title=None, detail=None)` | `agent.tools` | 注册 Agent 工具。名称匹配 `^[a-z][a-z0-9_]{0,39}$`，`schema` 必须是合法的 Draft 2020-12 `object` JSON Schema 且禁止外部 `$ref`。实际暴露名会加上 `plugin_<id>_` 前缀（`-` 替换为 `_`）。 |
-| `register_hook(event, handler, *, priority=0)` | `agent.hooks` | 注册生命周期或 Agent 钩子，`priority` 越小越先执行。`event` 必须在支持列表内；监听 `editor.change` 还需 `editor.read`。 |
-| `register_graph(name, factory)` | `agent.graph` | 注册自定义 LangGraph 工作流工厂。名称匹配 `^[a-z][a-z0-9-]{0,39}$`，对外 ID 为 `<plugin_id>/<name>`。 |
-| `register_interval(seconds, handler)` | `timers` | 注册周期任务。间隔范围 `5` 至 `86400` 秒，每次触发使用独立数据库会话，超时 `60s`。 |
-| `on_dispose(callback)` | 无 | 注册停用清理回调，按 LIFO 顺序执行，单个超时 `5s`。 |
+- **命令**：`register_command(name, handler)`，命令名须为小写，支持同步或异步处理函数。
+- **Agent 工具**：`register_tool(...)`，需声明 `agent.tools`，详见 [自定义工具](/plugin-sdk/agent/custom-tools)。
+- **钩子**：`register_hook(event, handler, *, priority=0)`，需声明 `agent.hooks`；监听 `editor.change` 还需 `editor.read`，详见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#后端钩子) 与 [运行时钩子](/plugin-sdk/agent/runtime-hooks)。
+- **工作流图**：`register_graph(name, factory)`，需声明 `agent.graph`，详见 [自定义工作流](/plugin-sdk/agent/custom-workflows)。
+- **定时器**：`register_interval(seconds, handler)`，需声明 `timers`，间隔 `5s` 至 `86400s`，每次触发使用独立数据库会话。
+- **清理回调**：`on_dispose(callback)`，停用或重载时按后进先出顺序执行。
+
+完整方法签名、正则约束与参数说明见 [Python SDK](/plugin-sdk/reference/python-sdk#registration)。
 
 ```python main.py
 async def on_tick(context, _params):
@@ -88,30 +88,16 @@ async def register(host):
 
 ## 插件上下文 PluginContext
 
-每次命令、钩子、工具或定时任务调用时，宿主都会构造一个不可变的 `PluginContext` 数据类传入处理器。它携带本次调用的配置快照、数据库会话门面和隔离服务：
+每次命令、钩子、工具或定时任务调用时，宿主都会构造一个不可变的 `PluginContext` 数据类传入处理器，提供本次调用的配置快照、数据库门面与隔离服务：
 
-| 属性 / 方法 | 所需权限 | 说明 |
-| :--- | :--- | :--- |
-| `plugin_id` | 无 | 当前插件 ID。 |
-| `settings` | 无 | 当前生效的配置字典拷贝（含已解密的 `secret` 值，切勿写入日志）。 |
-| `runtime` | 无 | 运行时只读元信息（如 `backend_url`、`project_id`、`session_id`）。宿主会过滤下划线开头的内部键，并剥离 `model_config` 中的 `api_key` 和 `custom_headers`。 |
-| `require(capability)` | 无 | 手动断言插件是否声明了某项权限，未声明时抛出 `PermissionError`。 |
-| `call(method, params=None)` | 视方法而定 | 复用与前端桥接层一致的公开 SDK 分发入口（如 `data.projects`、`storage.get`、`workflow.select`）。 |
-| `data` | `projects.read` / `project.entities.read` | 只读 DTO 门面，提供 `list_projects()` 和 `project_entities(project_id)`。 |
-| `api` | `<resource>.read/write` | `BusinessAPI` 网关，通过内部 FastAPI 路由安全读写业务数据，自动兼容协作锁。 |
-| `resource(name)` / `projects` / `chapters` / `notes` | 对应资源读写权限 | `ResourceClient` 快捷封装，提供 `list`、`get`、`create`、`update`、`delete`。 |
-| `assets` | `ui` | 只读访问 `resources` 中声明的静态资源，`read(name)` 返回 base64 内容（上限 `3 MiB - 4 KiB`）。 |
-| `providers` | `credentials.read` | `get_credential(provider_id)` 读取非 OAuth 提供商的解密 API Key。 |
-| `storage` | `storage` | 隔离键值存储（`get`、`set`、`delete`、`keys`），单值 `4 MiB`，总计 `8 MiB`。 |
-| `secrets` | `secrets` | Fernet 加密键值存储，仅后端 Python 可读取；前端桥接只允许写、删和查键名。 |
-| `files` | `files` | 隔离 UTF-8 文件读写（`read`、`write`、`delete`、`list`），单文件 `4 MiB`，总配额 `40 MiB`。 |
-| `http` | `network` + `network_hosts` | 受主机白名单限制的 HTTPS 请求客户端，禁止重定向。 |
-| `oauth` | `network` + `secrets` | OAuth 2.0 PKCE 授权辅助服务。 |
-| `models` | `agent.models` | 调用已配置的大语言模型完成对话补全。 |
-| `agent` | `agent.tools` / `agent.invoke` | 查询插件工具列表，或发起、发送、取消 Agent 会话。 |
-| `emit(event, data)` | `events` | 向前端广播自定义事件，自动添加 `plugin.<plugin_id>.` 前缀。 |
-| `invalidate_ui(view_id=None)` | `ui` | 通知前端重新渲染指定视图（不传时刷新当前插件全部声明式视图与状态栏）。 |
-| `log(message, level="info")` | 无 | 写入 `.logs/<plugin_id>.jsonl`，单条最长 `4000` 字符。 |
+- **基础信息与断言**：`plugin_id`、`settings`、`runtime`、`require()`、`log()` 和通用分发入口 `call()`。
+- **业务数据与资源**：`data`、`api`、`resource()`、`projects`、`chapters`、`notes` 与 `providers`，详见 [业务数据](/plugin-sdk/data-and-services/business-api)。
+- **隔离存储与静态资源**：`storage`、`secrets`、`files` 与 `assets`，详见 [本地存储](/plugin-sdk/data-and-services/storage-and-files)。
+- **网络与授权**：`http` 与 `oauth`，详见 [网络与 OAuth](/plugin-sdk/data-and-services/http-and-oauth)。
+- **模型与会话**：`models` 与 `agent`，其中 `context.agent.tools()` 为同步方法且列出内置非插件工具（需 `agent.invoke`），`start` / `send` / `cancel` 另需 `sessions.write`，`context_messages` 仅需 `agent.hooks`，详见 [模型调用](/plugin-sdk/agent/models-and-sessions)。
+- **事件与界面刷新**：`emit()` 与 `invalidate_ui()`，详见 [事件系统](/plugin-sdk/fundamentals/events-and-sync)。
+
+完整属性与方法清单见 [Python SDK](/plugin-sdk/reference/python-sdk#plugincontext)。
 
 ```python
 async def sync_summary(context, params):
@@ -131,7 +117,7 @@ async def sync_summary(context, params):
 
 ## 并发、超时与体积限制
 
-`PluginHost` 内部使用全局 `asyncio.Lock` 串行化安装、更新、启停、重载、配置保存、命令调用和定时器执行，避免模块状态竞态。编写插件时请避免在命令或钩子内做长时间阻塞操作。
+`PluginHost` 内部使用全局 `asyncio.Lock` 串行化安装、更新、卸载、启停、排序、重载、配置保存、命令调用、插件工具执行和定时器回调，避免模块状态竞态。`dispatch()` 和 `observe()` 钩子不获取该锁。编写插件时请避免在命令或钩子内做长时间阻塞操作。
 
 | 项目 | 限制 |
 | :--- | :--- |
@@ -141,11 +127,16 @@ async def sync_summary(context, params):
 | 普通钩子 `dispatch` 单插件超时 | `30s` |
 | 观测钩子 `observe` 单插件超时 | `3s` |
 | 单个 `on_dispose` / `deactivate()` 超时 | `5s` |
-| 普通 RPC / 视图请求参数上限 | `64 KiB` |
+| Iframe 初始化超时 / 并发请求数 | `15s` / 最多 `8` 个 |
+| 声明式视图挂起动作上限 | 最多 `32` 个 |
+| OAuth 授权流 TTL / 并发上限 | `600s` / 最多 `100` 个 |
+| 普通 RPC / 视图请求参数上限 | `64,000` 字节 / 字符 |
 | `sdk.*` 参数上限 / 命令返回 JSON 上限 | `4 MiB` |
+| `UIDocument` / `UIDocument.css` 上限 | `1 MiB` / `64 KiB`（深度 `32`，最多 `4,096` 节点） |
+| `model_messages` 负载上限 | `8 MiB` |
 | `storage` 单键上限 / 总量上限 | `4 MiB` / `8 MiB` |
 | `files` 单文件上限 / 插件配额 | `4 MiB` / `40 MiB` |
-| `assets.read` 传输上限 | `3 MiB - 4096 B` |
-| `emit` 事件负载上限 | `256 KiB` |
-| Iframe 视图票据有效期 / 最大数量 | `900s` / `4096` |
-| `log()` 单条长度上限 | `4000` 字符 |
+| `assets.read` 传输上限 | `3 MiB - 4 KiB` |
+| `emit` 事件负载上限 | `256,000` 字节 |
+| Iframe 视图票据有效期 / 最大数量 | `900s` / `4,096` |
+| `log()` 单条长度上限 | `4,000` 字符 |

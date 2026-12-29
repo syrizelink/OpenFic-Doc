@@ -2,7 +2,7 @@
 title: "声明式样式"
 ---
 
-当 Radix Themes 组件属性不足以表达细节布局时，可以在声明式 `UIDocument` 中附加 `css` 字段。宿主会通过内置的 PostCSS 编译器净化样式、展平嵌套规则并把选择器限定在当前视图及其 Portal 内，不会影响主应用或其他插件。
+当 Radix Themes 组件属性不足以表达细节布局时，可以在 [声明式 UI](/plugin-sdk/ui/declarative-ui) 的 `UIDocument` 中附加 `css` 字段。宿主会通过内置的 PostCSS 编译器净化样式、展平嵌套规则并把选择器限定在当前视图及其 Portal 内，不会影响主应用或其他插件。
 
 ## 编译与作用域机制
 
@@ -26,7 +26,7 @@ title: "声明式样式"
 | :--- | :--- | :--- |
 | `@` 规则 | `@media`、`@supports`、`@container`、`@keyframes`（及 `-webkit-keyframes`） | `@import`、`@font-face`、`@property`、`@layer` 等其他规则 |
 | 属性 | 标准 CSS 属性与 `--*` 自定义属性 | `behavior`、`-moz-binding` 以及非法属性名 |
-| `url()` / `image-set()` | `http:` / `https:` URL 或 `data:image/(png\|jpeg\|gif\|webp\|avif);base64,...` | `javascript:`、`vbscript:`、`expression()`、未闭合函数及其他协议 |
+| `url()` / `image-set()` | `http:` / `https:` URL 或 `data:image/(png\|jpeg\|gif\|webp\|avif);base64,...` | 相对路径（如 `./x.png`）、`data:image/svg+xml`、`javascript:`、`vbscript:`、`expression()`、未闭合函数及其他协议 |
 | 关键帧选择器 | `from`、`to` 和百分比 | 其他选择器 |
 
 样式大小与复杂度受以下上限约束：
@@ -40,13 +40,13 @@ title: "声明式样式"
 | 编译输出 CSS 长度 | `512 KiB` |
 | 单个节点 `props.style` 键数 | `128` |
 
-<Note>
-  超限或被拒绝的声明不会中断整个页面渲染；无效规则会被移除，并在开发工具和编译器诊断中报告警告。
-</Note>
+<Warning>
+  后端校验会直接拒绝以下情况并返回 HTTP `422`（中断本次视图渲染）：`UIDocument.css` 超过 `64 KiB`、`props.style` 超过 `128` 个键，或 `props.style` 包含 `behavior`、`-moz-binding`、非法属性名。前端 `scopeCSS` 遇到输入超 `64 KiB`、输出超 `512 KiB`（UTF-16 字符数）或 PostCSS 语法解析错误时，会丢弃**整份**样式表并返回空字符串；其余不支持的规则会被逐条移除并在非整页视图中以灰色提示展示 `styles.warnings`。
+</Warning>
 
 ## 行内样式与主题变量
 
-除了 `UIDocument.css`，每个声明式节点还支持 `props.style` 对象，属性名可以使用驼峰式（如 `borderRadius`）或短横线式（如 `border-radius`）以及 `--*` 变量。行内样式同样经过 `safeCSSValue` 校验和动画名改写。
+除了 `UIDocument.css`，每个声明式节点还支持 `props.style` 对象，属性名可以使用驼峰式（如 `borderRadius`、`WebkitLineClamp`）或标准短横线式（如 `border-radius`）以及 `--*` 变量。注意后端校验会拒绝 `-webkit-line-clamp` 这类单短横线厂商前缀的 kebab-case 键名，请改用驼峰写法，或在 `UIDocument.css` 中编写。行内样式同样经过 `safeCSSValue` 校验和动画名改写。
 
 在声明式视图中可以直接使用 Radix Themes 的语义变量（如 `var(--gray-a4)`、`var(--accent-9)`、`var(--space-3)`、`var(--radius-3)`），这样界面在浅色和深色主题之间切换时能自动保持可读的对比度。
 
@@ -101,15 +101,15 @@ npm install --save-dev /path/to/OpenFic/packages/plugin-devtools
 
 <CodeGroup>
   ```bash 检查 CSS 文件
-  npx openfic-plugin-ui css ./panel.css --json
+  npx openfic-plugin-ui css ./panel.css
   ```
 
   ```bash 检查 fixture 文档
-  npx openfic-plugin-ui css ./fixtures/panel.json --json
+  npx openfic-plugin-ui css ./fixtures/panel.json
   ```
 </CodeGroup>
 
-检查器会将所有被过滤或拒绝的规则以 `css.filtered` 警告输出：
+该命令始终输出 JSON，遇到 `css.filtered` 警告时退出码仍为 `0`（仅在参数、JSON 或 I/O 错误时返回 `1`）：
 
 ```json
 {
@@ -125,5 +125,5 @@ npm install --save-dev /path/to/OpenFic/packages/plugin-devtools
 ```
 
 <Tip>
-  将顶层样式字符串命名为 `CSS` 或 `STYLES` 后，运行 `openfic plugin check` 时只要环境中能找到 `openfic-plugin-ui`（或在 OpenFic 源码仓库内执行），CLI 会自动同时检查这些常量与 UI fixture 中的 `css` 字段。
+  将顶层样式字符串通过普通赋值命名为 `CSS = "..."` 或 `STYLES = "..."`（不支持带类型注解的 `CSS: str = ...`）后，运行 [`openfic plugin check`](/plugin-sdk/reference/cli) 时只要环境中能找到 `openfic-plugin-ui`（或在 OpenFic 源码仓库内执行），CLI 会自动同时检查这些常量与 UI fixture 中的 `css` 字段。
 </Tip>

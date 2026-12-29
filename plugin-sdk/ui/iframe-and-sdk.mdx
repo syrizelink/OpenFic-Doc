@@ -21,7 +21,7 @@ Iframe 视图的 `renderer` 默认为 `"iframe"`，`entry` 必须是位于 `reso
   "version": "0.1.0",
   "api_version": 1,
   "resources": ["dist"],
-  "capabilities": ["ui", "chapters.read", "storage", "events"],
+  "capabilities": ["ui", "project.entities.read", "chapters.read", "storage", "events"],
   "views": [
     {
       "id": "board",
@@ -39,7 +39,7 @@ Iframe 视图的 `renderer` 默认为 `"iframe"`，`entry` 必须是位于 `reso
 
 ### 票据加载与安全策略
 
-1. 前端宿主调用 `POST /api/v1/plugins/{plugin_id}/views/{view_id}` 申请一次性作用域票据（有效期 `900s`，全局最多 `4096` 张活动票据）。
+1. 前端宿主调用 `POST /api/v1/plugins/{plugin_id}/views/{view_id}` 申请作用域票据，有效期 `900s`，全局最多 `4,096` 张活动票据。同一张票据可在有效期内重复用于加载 HTML 入口、`sdk.js` 和相对静态资源，插件停用或重载时立即失效。
 2. 宿主返回 `/plugin-assets/<ticket>/<plugin_id>/assets/<entry>` 作为 Iframe `src`，并在返回 HTML 时自动将 `<script src="/plugin-assets/<ticket>/sdk.js" crossorigin="anonymous"></script>` 注入到 `<head>` 中（若存在更早的 `<script>` 则插在其前）。
 3. Iframe 使用 `sandbox="allow-scripts"`，不包含 `allow-same-origin`，页面来源为 `origin === "null"`。
 4. 资源响应携带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff` 和以下 CSP：
@@ -56,13 +56,10 @@ connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
 
 ## postMessage 通信协议
 
-宿主与 Iframe 之间使用 `protocol: "openfic.plugin.v1"` 的消息协议，并受以下规则约束：
+宿主与 Iframe 之间使用 `protocol: "openfic.plugin.v1"` 的消息协议，具体超时、并发与参数上限见 [前端 SDK](/plugin-sdk/reference/frontend-sdk#通信限制)（自定义后端命令参数上限为 `64,000` 字节/字符，返回 JSON 上限 `4 MiB`）：
 
-- **握手与上下文**：注入的 `sdk.js` 加载后会发送 `ready`，宿主校验来源后分配唯一 `channel` UUID 并回复 `init`，携带 `Context` 对象。握手超时为 `15s`。
 - **主题与语言同步**：每次收到 `init` 时，`sdk.js` 会自动更新页面根元素的 `data-theme`（`"light"` / `"dark"`）和 `lang` 属性，并派发本地 `context.changed` 事件。
-- **并发与超时**：每个 Iframe 视图最多同时存在 `8` 个在途请求（`inFlight`），单次调用超时为 `125s`（略高于后端命令的 `120s`）。
-- **参数上限**：`sdk.*` 和 `host.*` 调用参数不超过 `4 MiB`，自定义后端命令参数不超过 `64 KiB`。
-- **事件门禁**：仅声明 `editor.read` 的插件能收到 `editor.*` 事件；非编辑器事件需要声明 `events` 权限。
+- **事件门禁**：接收 `editor.*` 事件需要当前插件声明 `editor.read`；接收 `ui.invalidate` 等非编辑器事件需要声明 `events`；`ui.viewportChanged` 无需 `events`。完整事件表见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#前端订阅与发送)。
 
 ## 使用 window.OpenFic 与 @openfic/plugin-sdk
 
@@ -72,27 +69,14 @@ connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
 npm install --save-dev /path/to/OpenFic/packages/plugin-sdk
 ```
 
-常用界面与通用方法：
+最常用的入口方法：
 
-| 方法 | 说明 |
-| :--- | :--- |
-| `OpenFic.ready` | Promise，解析为初始化后的 `Context`（含 `pluginId`、`projectId`、`theme`、`language`、`settings`、`capabilities`、`slot`）。 |
-| `OpenFic.call(method, params)` | 调用自定义后端命令（如 `"stats.compute"`）、`sdk.*` 或 `host.*` 方法。 |
-| `OpenFic.assets.read(name)` | 读取 `resources` 内的静态文件，返回 `{ name, mime, base64 }`，上限 `3 MiB - 4 KiB`。 |
-| `OpenFic.ui.toast(text)` | 在主应用显示提示消息。 |
-| `OpenFic.ui.confirm(text)` | 弹出确认对话框并返回布尔值。 |
-| `OpenFic.ui.copy(text)` | 复制文本到系统剪贴板。 |
-| `OpenFic.ui.download(name, text, mime)` | 触发浏览器文件下载。 |
-| `OpenFic.ui.navigate(path)` | 跳转至主应用站内路径（必须以单个 `/` 开头）。 |
-| `OpenFic.ui.openExternal(url)` | 在外部打开 `https://` 或本地回环地址。 |
-| `OpenFic.ui.resize(height)` | 仅嵌入视图有效，请求调整宿主容器高度（`0` 至 `1600`）。 |
-| `OpenFic.ui.setOverlayBounds(bounds)` | 仅无界面 `app.overlay` Iframe 有效，需要 `ui` 与 `ui.overlay`。 |
-| `OpenFic.ui.openOverlay(viewId, anchor)` | 打开同插件内的 `dialog` 或 `popover` 浮层，需要 `ui` 与 `ui.overlay`。 |
-| `OpenFic.ui.closeOverlay()` / `close()` | 关闭当前浮层或由宿主管理的弹窗。 |
-| `OpenFic.ui.context()` | 获取当前活动编辑器快照和主应用路径。 |
-| `OpenFic.ui.invalidate(viewId?)` | 触发声明式视图或状态栏刷新。 |
+- `OpenFic.ready` / `OpenFic.getContext()`：异步等待或同步读取初始化后的 `Context`。
+- `OpenFic.call(method, params)`：调用自定义后端命令、`sdk.*` 或 `host.*` 方法。
+- `OpenFic.on(event, listener)`：订阅事件并返回取消订阅函数，支持 `"*"` 通配订阅。
+- `OpenFic.ui.*` / `OpenFic.editor.*` / `OpenFic.tabs.*` / `OpenFic.assets.read()`：封装宿主界面、编辑器、标签页与资源读取。注意 `OpenFic.ui.close()` 仅在 `dialog` 或 `popover` 浮层内有效，`ui.openExternal` 仅允许 `https://` 或 `http://localhost` / `http://127.0.0.1`。
 
-业务数据（`projects`、`chapters`、`volumes`、`notes`、`characters`、`api.request`）、存储（`storage`、`secrets`、`files`）、网络（`http.request`）、模型与 Agent 调用同样直接挂载在 `window.OpenFic` 上。注意前端桥接**禁止**调用 `secrets.get`，只能写入、删除或列出键名。
+全部命名空间、签名和限制见 [前端 SDK](/plugin-sdk/reference/frontend-sdk)。业务数据、存储、网络、模型与 Agent 接口同样挂载在 `window.OpenFic` 上；注意 `secrets.get` 会被 `sdk_call` 无条件拒绝，前端只能写入、删除或列出键名。
 
 ## 编写示例
 
@@ -130,9 +114,13 @@ npm install --save-dev /path/to/OpenFic/packages/plugin-sdk
       }
       const data = await window.OpenFic.data.entities(ctx.projectId);
       titleEl.textContent = data.project.title;
-      listEl.innerHTML = data.chapters
-        .map((ch) => `<li>${ch.title}（${ch.word_count} 字）</li>`)
-        .join("");
+      listEl.replaceChildren(
+        ...data.chapters.map((ch) => {
+          const li = document.createElement("li");
+          li.textContent = `${ch.title}（${ch.word_count} 字）`;
+          return li;
+        })
+      );
     }
 
     document.getElementById("refresh").addEventListener("click", load);

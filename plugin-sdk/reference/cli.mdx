@@ -2,7 +2,7 @@
 title: "CLI 命令"
 ---
 
-OpenFic 提供 `openfic plugin` 用于离线检查和打包插件，并在 `@openfic/plugin-devtools` 中提供 `openfic-plugin-ui` 用于独立检查声明式 CSS。
+OpenFic 提供 `openfic plugin` 用于离线检查和打包插件，并在 `@openfic/plugin-devtools` 中提供 `openfic-plugin-ui` 用于独立检查声明式 CSS。调试流程与日志排查见 [CLI 与调试](/plugin-sdk/getting-started/cli-and-debugging)。
 
 ## openfic plugin
 
@@ -50,10 +50,10 @@ openfic plugin pack <source> --output <path> [options]
 ## openfic-plugin-ui
 
 ```bash
-npx openfic-plugin-ui css <file.css|document.json> [--json]
+npx openfic-plugin-ui css [file.css|document.json]
 ```
 
-省略文件路径时，从标准输入读取 `[[filename, stylesheet], ...]` JSON 数组。工具使用与宿主相同的 PostCSS 编译器，把被拒绝或过滤的规则以 `css.filtered` 警告输出。
+路径参数可选：省略时从标准输入读取 `[[filename, stylesheet], ...]` JSON 数组。工具始终输出 JSON，使用与宿主相同的 PostCSS 编译器把被拒绝或过滤的规则以 `css.filtered` 警告输出；存在警告时退出码仍为 `0`，仅参数、JSON 或 I/O 错误返回 `1`。样式规则见 [声明式样式](/plugin-sdk/ui/scoped-css-and-devtools)。
 
 ## 诊断码速查
 
@@ -62,7 +62,7 @@ npx openfic-plugin-ui css <file.css|document.json> [--json]
 | `package.invalid` | error | 压缩包体积、条目数、路径规范或 `plugin.json` 校验失败。 |
 | `frontend.asset` | error | Iframe HTML 引用的本地资源缺失或不在 `resources` 内。 |
 | `python.syntax` | error | Python 语法错误或非 UTF-8 编码。 |
-| `ui.command` | error / warning | 视图或状态栏命令未静态注册（存在动态注册时降级为 warning）。 |
+| `ui.command` | error / warning | 视图或状态栏命令未静态注册（存在动态注册或未找到任何静态 `register_command` 时降级为 warning）。 |
 | `ui.component` | error | 使用了未知声明式组件。 |
 | `ui.prop` / `ui.value` | error | 组件属性未知或字面量值不符合 schema。 |
 | `ui.capability` | error | 组件所需权限未声明。 |
@@ -83,11 +83,11 @@ npx openfic-plugin-ui css <file.css|document.json> [--json]
 | `frontend.lint.unconfigured` / `frontend.types.unconfigured` | warning | `package.json` 未配置对应脚本。 |
 | `checks.not-run` | error | 开启 `--strict` 且存在未执行的检查。 |
 
-## 打包限制与默认忽略项
+## 打包约束
 
 | 项目 | 值 |
 | :--- | :--- |
-| 文件数量上限 | `512` |
+| 条目数量上限 | 打包最多 `512` 个文件；解压校验最多 `512` 个归档条目（含目录） |
 | 解压总大小上限 | `40 MiB` |
 | ZIP 压缩包大小 | `1 B` 至 `20 MiB` |
 | 归档时间戳 | 固定为 `2026-01-01 00:00:00` |

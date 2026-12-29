@@ -2,7 +2,7 @@
 title: "编辑器操作"
 ---
 
-插件可以通过宿主提供的 `editor.*` 和 `selection.read` 接口读取或修改当前打开的章节与笔记内容，也可以获取跨区域的文本选区快照。声明式视图通过 `effects` 调用这些方法，Iframe 视图则通过 `window.OpenFic.editor` 与 `window.OpenFic.selection` 调用。
+插件可以通过宿主提供的 `editor.*` 和 `selection.read` 接口读取或修改当前打开的章节与笔记内容，也可以在选区菜单上下文中读取文本选区快照。声明式视图通过 `effects` 调用，Iframe 视图通过 `window.OpenFic.editor`、`window.OpenFic.selection` 或 `window.OpenFic.call` 调用。
 
 ## 读取编辑器快照
 
@@ -18,10 +18,10 @@ title: "编辑器操作"
 | `title` | `string` | 文档标题。 |
 | `content` | `string` | 当前正文内容；传入 `summary: true` 时改为返回 `contentLength`。 |
 | `selection` | `object` | 含 `from`、`to` 偏移、`text`、从 `1` 开始计数的 `start` / `end` 行列坐标 `{ line, column }` 以及 `characterCount`（按 Unicode 码点计数）。 |
-| `locked` | `boolean` | 编辑器是否被 Agent 协作锁锁定。 |
+| `locked` | `boolean` | 章节编辑器涵盖 Agent 锁定、协作错误或协作只读状态；笔记编辑器涵盖 Agent 锁定、用户手动锁定或 `read` 模式。 |
 | `mode` | `"edit" \| "source" \| "read"` | 仅笔记编辑器返回，表示当前 Markdown 编辑模式。 |
 
-当仅需要元数据而不想传输整篇正文时，可传入 `{"summary": true}`：返回值会省略 `content`，提供 `contentLength`，并将 `selection.text` 截断为前 `1000` 个字符。
+当仅需要元数据而不想传输整篇正文时，可在声明式 `effects` 或 `OpenFic.call("host.editor.read", { summary: true })` 中传入 `{"summary": true}`：返回值会省略 `content`，提供 `contentLength`，并将 `selection.text` 截断为前 `1,000` 个字符。`window.OpenFic.editor.read()` 快捷方法不透传参数。
 
 ## 编辑与控制方法
 
@@ -37,32 +37,34 @@ title: "编辑器操作"
 | `editor.focus` | 无 | 支持 | 不支持 | 聚焦编辑器。 |
 | `editor.save` | 无 | 支持 | 支持 | 立即触发保存。 |
 | `editor.undo` / `editor.redo` | 无 | 支持 | 不支持 | 执行撤销或重做。 |
-| `editor.setMode` | `mode` | 不支持 | 支持 | 切换笔记编辑模式（`"edit"` / `"source"` / `"read"`），锁定时仍可调用。 |
+| `editor.setMode` | `mode` | 不支持 | 支持 | 切换笔记编辑模式（`"edit"` / `"source"` / `"read"`），锁定时仍可调用。**不在**声明式 `effects` 和 `OpenFic.editor` 中暴露，仅支持通过 `OpenFic.call("host.editor.setMode", { mode })` 调用。 |
 
 <Note>
-  笔记处于 `isLocked`（用户手动锁定）或 `read`（只读）模式时，调用 `save`、`setContent` 和 `insert` 也会抛出错误。调用修改类操作前建议先通过 `editor.read` 检查 `locked` 与 `mode`。
+  章节编辑器修改命令返回更新后的 `EditorSnapshot`（`save` 返回 `null`），笔记编辑器所有编辑命令均返回 `null`。在章节编辑器中，`insert` 与 `replaceSelection` 底层共用 `insertContent`，传入空字符串 `""` 不会删除选区。调用修改类操作前建议先通过 `editor.read` 检查 `locked` 与 `mode`。
 </Note>
 
 ### 编辑器事件
 
-只要任意已启用插件声明了 `editor.read`，前端宿主就会在本地派发 `editor.open`、`editor.change`、`editor.selection` 和 `editor.close` 事件。需要在后端拦截并改写编辑内容时，请使用 `editor.change` 钩子，具体防抖与回写规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#编辑器变更钩子)。
+只要**当前插件**声明了 `editor.read`，前端宿主就会向该插件派发 `editor.open`、`editor.selection` 和 `editor.close` 事件。注意 `editor.change` 事件目前仅由章节编辑器派发，笔记编辑器不触发 `editor.change`。需要在后端拦截并改写编辑内容时，请使用 `editor.change` 钩子，具体规则见 [事件系统](/plugin-sdk/fundamentals/events-and-sync#编辑器变更钩子)。
 
 ## 读取跨区域选区
 
-调用 `selection.read` 或注册 `menu.selection` 视图需要声明 `selection.read` 权限。它不仅支持正文编辑器，还可以读取角色、世界书、Agent 消息和输入框中当前选中的文本。
+注册 [`menu.selection`](/plugin-sdk/ui/slots-and-overlays#选区菜单) 视图或调用 `selection.read` 需要声明 `selection.read` 权限。需注意 `OpenFic.selection.read()` 不会实时抓取页面选区，而是返回当前动作上下文中的 `selectionContext ?? null`——在 `sidebar.extensions`、`settings`、`editor.toolbar` 或独立 `app.overlay` 中直接调用会返回 `null`，仅在 `menu.selection` 及其打开的浮层中才有值。
 
 ### SelectionSnapshot 结构
 
+空白选区时，整个 `SelectionSnapshot` 为 `null`（而不是 `text` 为 `null`）。非空时包含以下字段：
+
 | 字段 | 说明 |
 | :--- | :--- |
-| `text` | 选中的纯文本（空白选区返回 `null`）。 |
-| `source.kind` | 来源类型：`chapter`、`note`、`character`、`world-info`、`agent-message` 或 `agent-input`。 |
+| `text` | 选中的纯文本。 |
+| `source.kind` | 来源类型，取值见 [选区菜单](/plugin-sdk/ui/slots-and-overlays#选区菜单)。 |
 | `source.id` / `source.projectId` | 可选，标识来源实体和所属项目。 |
 | `bounds` | 选区在屏幕上的包围盒 `{ x, y, width, height }`。 |
 | `range` | 可选，从 `1` 开始计数的 `start` / `end` 行列坐标与 `characterCount`。 |
-| `target` | 可选，当右侧会话栏处于激活状态且项目匹配时，包含 `{ projectId, tabId, taskId }`，供引用操作定位目标对话。 |
+| `target` | 可选，当右侧会话栏处于激活状态且项目匹配时，包含 `{ projectId, tabId, taskId }`，供引用操作定位目标对话。无项目的 `world-info` 不会包含 `target`。 |
 
-当 `source.kind === "agent-message"` 时，`source` 还会附带消息元信息：`role`（`user` / `assistant` / `tool` / `system`）、`messageType`、`toolName`，以及子代理场景下的 `subagent`（`childRunId`、`childThreadId`、`agentKey`、`agentNumber`）。
+当 `source.kind === "agent-message"` 时，`source` 还会附带消息元信息：`role`（`user` / `assistant` / `tool` / `system`）、`messageType` 和 `toolName`。在子 Agent 场景下还会包含 `subagent` 对象，含 `childRunId`、`childThreadId`、`agentKey` 与 `agentNumber`。
 
 ## 调用示例
 

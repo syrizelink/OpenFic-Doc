@@ -8,15 +8,15 @@ title: "网络与 OAuth"
 
 无论是后端 `context.http.request` 还是前端 `window.OpenFic.http.request`，都经由同一套主机白名单和传输限制：
 
-- `network_hosts` 只能填写纯主机名（如 `"api.example.com"`），不能包含协议、路径或端口。
-- 远程主机**必须使用 HTTPS**；仅 `127.0.0.1`、`localhost` 和 `::1` 允许在开发时使用 HTTP。
+- `network_hosts` 只能填写纯主机名（如 `"api.example.com"`），不能包含协议、路径或端口（含 `:` 的 IPv6 字面量如 `::1` 无法通过清单校验）。
+- 远程主机**必须使用 HTTPS**；仅 `127.0.0.1` 和 `localhost` 可在本地开发时使用 HTTP。
 - 禁止在 URL 中嵌入用户名或密码。
 - 单次请求超时 `25s`，不自动跟随重定向（`follow_redirects=False`）。
 - 响应体以流式读取并限制最大 `8 MiB`。
 
 ### 参数与返回值
 
-调用签名：`request(method, url, headers=None, json=None, body=None, form=None)`。
+调用签名：`request(method, url, *, headers=None, json=None, body=None, form=None)`（后 4 个参数为 keyword-only）。
 
 返回对象字段如下：
 
@@ -93,7 +93,7 @@ title: "网络与 OAuth"
 - `state` 有效期 `600s`，单次消费后立即失效；全局最多同时挂起 `100` 个授权流程。
 - 返回 `{"url": "<authorization_url>?...", "redirect_uri": "<backend_url>/plugin-oauth/callback"}`。
 - 用户授权后，宿主 `/plugin-oauth/callback` 会以表单方式 `POST` 到 `token_url` 换取令牌，并校验插件在授权期间未被停用或重载。
-- 令牌交换成功后，宿主会附加 `obtained_at` 时间戳，将完整 JSON 存入 `context.secrets` 的 `"oauth.tokens"` 键中，并广播 `oauth.connected` 与 `ui.invalidate` 事件。
+- 令牌交换成功后，宿主会附加 `obtained_at` 时间戳，将完整 JSON 存入 `context.secrets` 的 `"oauth.tokens"` 键中，并广播 [`oauth.connected`](/plugin-sdk/fundamentals/events-and-sync#前端订阅与发送) 与 `ui.invalidate` 事件。
 
 ### 完整示例
 

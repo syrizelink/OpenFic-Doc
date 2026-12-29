@@ -14,16 +14,24 @@ host.register_graph("outline-review", build_graph)
 - 对外完整 ID 为 `<plugin_id>/<name>`。
 - `factory(context, model)` 可以是同步或异步函数，必须返回一个带 `ainvoke` 方法的异步 Runnable（通常是编译后的 LangGraph `StateGraph`）。
 
+### 执行契约
+
+宿主 `primary_node` 调用自定义图时需留意以下契约：
+
+- 传入 `state` 的 `active_agent` 为 `None`，且 `model_config` 已剥离 `api_key`，因此在节点内请直接使用工厂参数传入的 `model`（未绑定工具的 `BaseChatModel`），不要省略 `model_id` 调用 `context.models.create()`。
+- 宿主会丢弃 `custom_graph.ainvoke(...)` 的返回值，流式输出与消息落库依赖节点内模型或工具调用发出的 LangGraph v2 `astream_events` 回调。
+- `StateGraph` 应使用带消息归约器（如 `add_messages`）的 `TypedDict`，不要使用 `StateGraph(dict)`，否则返回 `{"messages": [reply]}` 会覆盖先前的消息和状态字段。
+
 ## 查询与切换项目工作流
 
 OpenFic 将每个项目选用的工作流记录在插件根目录的 `.workflows.json` 中。可以通过 SDK 方法列出和切换：
 
-| 方法 | 参数 | 说明 |
-| :--- | :--- | :--- |
-| `workflow.providers` | 无 | 返回所有已启用插件注册的工作流列表：`[{ "id": "<plugin>/<name>", "plugin": "<显示名>" }]`。 |
-| `workflow.select` | `projectId`, `provider` | 将指定项目切换到当前插件的 `provider`；传入 `null` / `None` 时恢复默认内置工作流。 |
+| 方法 | 所需权限 | 参数 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `workflow.providers` | `agent.graph` | 无 | 返回所有已启用插件注册的工作流：`[{ "id": "<plugin>/<name>", "plugin": "<显示名>" }]`。 |
+| `workflow.select` | `agent.graph` + `projects.read` | `projectId`, `provider` | 切换指定项目的工作流。`provider` 须传**当前插件内的短图名**（如 `"outline-review"`，不含 `<plugin_id>/` 前缀），传 `null` / `None` 恢复默认内置工作流。返回值格式为 `{"provider": "<plugin_id>/<provider>"}` 或 `{"provider": null}`。 |
 
-切换时会校验当前插件已声明 `agent.graph` 权限、目标 `projectId` 可访问（需对应 `projects.read` 权限），并且 `provider` 已在当前插件中注册。
+前端 `window.OpenFic.workflow` 仅封装了 `select`；如需列出提供者，请调用 `OpenFic.call("sdk.workflow.providers")`。
 
 <Tabs>
   <Tab title="Python 后端">
@@ -50,16 +58,27 @@ OpenFic 将每个项目选用的工作流记录在插件根目录的 `.workflows
 下面的示例演示如何在工作流工厂中构建单节点 `StateGraph`，并复用宿主的上下文组装与重试调用：
 
 ```python main.py
+from typing import Annotated, TypedDict
+
+from langchain_core.messages import BaseMessage
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+
+
+class WorkflowState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+    iteration_count: int
+    is_done: bool
+    final_output: str | None
 
 
 def build_graph(context, model):
-    async def respond(state):
+    async def respond(state: WorkflowState):
         messages = await context.agent.context_messages(state["messages"])
         reply = await context.models.invoke(model, messages)
-        return {"messages": [reply]}
+        return {"messages": [reply], "is_done": True}
 
-    graph = StateGraph(dict)
+    graph = StateGraph(WorkflowState)
     graph.add_node("respond", respond)
     graph.add_edge(START, "respond")
     graph.add_edge("respond", END)
@@ -70,4 +89,4 @@ def register(host):
     host.register_graph("simple-react", build_graph)
 ```
 
-对应的 `plugin.json` 需要包含 `"agent.graph"`、`"agent.hooks"` 和 `"agent.models"` 权限（如果还要在工作流内切换项目绑定，另需 `"projects.read"`）。
+对应的 `plugin.json` 需要包含 `"agent.graph"`、`"agent.hooks"` 和 `"agent.models"` 权限（`context.agent.context_messages` 只需 `agent.hooks`，无需 `agent.invoke`；如果还要切换项目绑定，另需 `"projects.read"`）。

@@ -2,7 +2,7 @@
 title: "自定义工具"
 ---
 
-声明 `agent.tools` 权限后，插件可以通过 `host.register_tool(...)` 向 [智能体](/feature/agent) 注册自定义工具。工具会沿用宿主的审批流、变更日志和前端数据刷新机制，并且只有被明确勾选到某个 Agent 的工具列表后才会暴露给模型。
+声明 `agent.tools` 权限后，插件可以通过 `host.register_tool(...)` 向 [Agent](/feature/agent) 注册自定义工具。工具会沿用宿主的审批流、变更日志和前端数据刷新机制，并且只有被明确勾选到某个 Agent 的工具列表后才会暴露给模型。
 
 ## 注册工具
 
@@ -30,7 +30,7 @@ host.register_tool(
 | `handler` | `async def handler(context, params)`，返回值可以是字符串或可 JSON 序列化的对象。 |
 | `category` / `display_name` | 必填非空字符串，用于在 **设置 → 智能体** 的能力面板中归类与展示。 |
 | `access_level` | `"write"`（默认）或 `"readonly"`，供工具权限审批判断。 |
-| `icon` | 可选，支持 Lucide 图标名或包内公开图片路径（`.png` / `.jpg` / `.jpeg` / `.webp` / `.svg`）。 |
+| `icon` | 可选，支持 Lucide 图标名或 `resources` 内的公开图片路径（须符合 [图标规范](/plugin-sdk/getting-started/project-structure#图标规范)）。 |
 | `title` | 可选，工具调用卡片标题；缺省使用 `display_name`。 |
 | `detail` | 可选，调用卡片摘要：字符串（最长 `1024` 字符）或同步/异步函数 `(args, parsed_result) -> str \| None`（异步超时 `30s`）。 |
 

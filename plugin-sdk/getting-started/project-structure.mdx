@@ -2,7 +2,7 @@
 title: "项目结构"
 ---
 
-OpenFic 不强制插件使用固定的 `backend/` 或 `frontend/` 目录层级。所有路径都相对于根目录的 `plugin.json` 解析，只要满足相对 POSIX 路径规则和公开资源声明，你可以按语言或业务模块自由组织源码。
+OpenFic 不强制插件使用固定的 `backend/` 或 `frontend/` 目录层级。所有路径都相对于根目录的 [`plugin.json`](/plugin-sdk/fundamentals/manifest-and-capabilities) 解析，只要满足相对 POSIX 路径规则和公开资源声明，你可以按语言或业务模块自由组织源码。
 
 ## 推荐目录结构
 
@@ -56,8 +56,9 @@ OpenFic 不强制插件使用固定的 `backend/` 或 `frontend/` 目录层级�
 
 - Iframe 视图的 `entry` 及其引用的本地 JS、CSS、图片等静态资源。
 - `context.assets.read(name)` 与 `window.OpenFic.assets.read(name)` 读取的资源。
-- 声明式组件 `Image` / `Project.Image` 使用的 `asset` 文件。
+- [声明式组件](/plugin-sdk/ui/declarative-ui) `Image` / `Project.Image` 使用的 `asset` 文件。
 - 状态栏 `status` 命令返回的 `asset` 图标。
+- `host.register_tool(..., icon=...)` 引用的工具图片图标。
 
 未在 `resources` 中声明的文件不会被暴露给前端，即便它们位于插件包内，后端入口 `main.py` 等私有代码也无法通过资源路由读取。
 
@@ -70,11 +71,11 @@ OpenFic 不强制插件使用固定的 `backend/` 或 `frontend/` 目录层级�
 - 其他插槽如 `editor.toolbar`、`menu.*` 使用 Lucide 图标名。
 - `statusbar` 与 `editor.statusbar` 不允许在清单里填写 `icon`，需在 `status` 命令返回值里动态返回。
 
-宿主会对 SVG 图标进行严格校验：禁止 `DOCTYPE`、`ENTITY`、`xml-stylesheet`、`<script>`、`foreignObject`、`iframe`、`object`、`embed`、`discard`、任意 `on*` 事件属性、`xml:base` 以及外部 `href`/`src`/`url()`。SVG 内部仅允许 `#fragment` 引用或合法的 `data:image/(png|jpeg|webp);base64,...` 内嵌位图，`<style>` 中只允许 `@media`、`@supports` 与 `@keyframes`。
+宿主会对 SVG 图标进行严格校验：禁止 `DOCTYPE`、`ENTITY`、`xml-stylesheet`、非 SVG XML 命名空间、`<script>`、`foreignObject`、`iframe`、`object`、`embed`、`discard`、任意 `on*` 事件属性、`xml:base`、外部 `href`/`src`/`url()`、反斜杠转义 `\`，以及 CSS 中的 `image-set()`、`image()` 和 `src()`。同时禁止 SMIL 动画元素（`animate`、`animateMotion`、`animateTransform`、`set`）操作 `href`、`src`、`style`、`base` 或 `on*` 属性。SVG 内部仅允许 `#fragment` 引用或合法的 `data:image/(png|jpeg|webp);base64,...` 内嵌位图，`<style>` 中只允许 `@media`、`@supports` 与 `@keyframes`。
 
 ### 详情说明与图片
 
-通过清单的 `detail` 字段指定包内的 Markdown 文件（如 `README.md`），插件管理页的 **信息** 视图会渲染该说明。详情文档内引用的本地图片通过独立路由提供，支持 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.avif` 和 `.svg`，并以受限 CSP 响应。
+通过清单的 `detail` 字段指定包内的 Markdown 文件，未设置时宿主会按大小写不敏感的方式自动查找根目录 `README.md`。该说明会在插件管理页的 **简介** 标签页渲染，元数据与权限清单则在 **信息** 标签页展示。详情文档内引用的本地图片通过独立路由提供，支持 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.avif` 和 `.svg`，并以受限 CSP 响应。
 
 ## 开发配置 plugin.dev.json
 
@@ -101,11 +102,11 @@ OpenFic 不强制插件使用固定的 `backend/` 或 `frontend/` 目录层级�
 | `package.include` | `["**"]` | 相对路径 glob 列表，指定需要打入压缩包的文件。 |
 | `package.exclude` | `[]` | 相对路径 glob 列表，从 `include` 结果中排除。`plugin.json` 始终保留，不能被排除。 |
 
-`openfic plugin pack` 和 `openfic plugin check` 还会自动跳过以下目录与后缀，无需写入 `exclude`：`.git`、`.venv`、`venv`、`node_modules`、`__pycache__`、`.pytest_cache`、`.ruff_cache`、`.mypy_cache`、`.openfic-dev`、`.pyc` 和 `.zip`。
+打包与检查时还会自动跳过 `.git`、`node_modules`、`__pycache__` 等常见目录与产物，完整列表见 [CLI 命令](/plugin-sdk/reference/cli#打包约束)。
 
-### 编写 UI Fixture
+### 编写 UI fixture
 
-离线静态检查不会执行插件 Python 代码，因此动态拼装的声明式视图需要借助 fixture 验证文档结构、组件属性和局部 CSS：
+离线静态检查不会执行插件 Python 代码，因此动态拼装的声明式视图需要借助 UI fixture 验证文档结构、组件属性和局部 CSS：
 
 ```json fixtures/panel.json
 {
@@ -120,13 +121,13 @@ OpenFic 不强制插件使用固定的 `backend/` 或 `frontend/` 目录层级�
 }
 ```
 
-`fixtures/panel.json` 的结构与 `render` 命令返回的 `UIDocument` 完全一致，也可以使用 `openfic plugin check --ui fixtures/panel.json` 临时传入。
+`fixtures/panel.json` 的结构与 `render` 命令返回的 [`UIDocument`](/plugin-sdk/ui/declarative-ui) 完全一致，也可以使用 `openfic plugin check --ui fixtures/panel.json` 临时传入。
 
 ## 工具链与类型定义
 
 ### Python 后端
 
-插件后端入口在宿主进程内运行，通过 `register(host)` 接收注册对象，命令与钩子接收 `PluginContext`。开发时可以安装 `ruff` 进行代码检查，`openfic plugin check --run-checks` 会自动调用它。如需类型标注，可从 OpenFic 源码中导入：
+插件后端入口在宿主进程内运行，通过 `register(host)` 接收注册对象，命令与钩子接收 [`PluginContext`](/plugin-sdk/fundamentals/lifecycle-and-context)。开发时可以安装 `ruff` 进行代码检查，`openfic plugin check --run-checks` 会自动调用它。如需类型标注，可从 OpenFic 源码中导入：
 
 ```python
 from typing import TYPE_CHECKING
@@ -161,14 +162,14 @@ if (context.chapterId) {
 
 ### @openfic/plugin-devtools
 
-`packages/plugin-devtools` 提供与宿主完全一致的声明式 PostCSS 编译器和离线 CSS 诊断 CLI，适合包含 `UIDocument.css` 的插件：
+`packages/plugin-devtools` 提供与宿主完全一致的声明式 PostCSS 编译器和离线 CSS 诊断 CLI，适合包含 [`UIDocument.css`](/plugin-sdk/ui/scoped-css-and-devtools) 的插件：
 
 ```bash
 npm install --save-dev /path/to/OpenFic/packages/plugin-devtools
-npx openfic-plugin-ui css ./panel.css --json
+npx openfic-plugin-ui css ./panel.css
 ```
 
-当 `openfic-plugin-ui` 在 `PATH` 中（或在 OpenFic 源码仓库内执行）时，`openfic plugin check` 会自动调用它检查 fixture 和 Python 源码中的模块级 `CSS` / `STYLES` 字符串常量。
+当 `openfic-plugin-ui` 在 `PATH` 中或在 OpenFic 源码仓库内执行时，`openfic plugin check` 会自动调用它检查 fixture 和 Python 源码中的模块级 `CSS` / `STYLES` 字符串常量。详细规则见 [声明式样式](/plugin-sdk/ui/scoped-css-and-devtools)。
 
 ### 前端 package.json 脚本
 

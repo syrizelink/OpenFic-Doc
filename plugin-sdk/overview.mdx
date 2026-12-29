@@ -13,7 +13,7 @@ OpenFic 插件系统允许你在不修改主程序代码的情况下扩展应用
 - **编辑器与标签页**：读取或修改当前章节和笔记内容，获取选区信息，管理编辑区与侧边栏标签页，以及将内容填入或引用到 Agent 输入框。
 - **业务数据读写**：通过业务网关访问项目、分卷、章节、笔记、角色、世界书、规则、技能等 26 类资源。写入会兼容协作编辑锁并触发界面刷新。
 - **存储与外部服务**：使用插件隔离的键值存储、加密密钥存储和文件目录；配置主机白名单后可以发起受限 HTTPS 请求或执行 OAuth 2.0 PKCE 授权。
-- **Agent 扩展**：注册自定义工具、监听或修改提示词与工具调用钩子、调用已配置的模型，或为项目提供自定义工作流图。
+- **Agent 扩展**：注册 [自定义工具](/plugin-sdk/agent/custom-tools)、监听或修改 [运行时钩子](/plugin-sdk/agent/runtime-hooks)、调用已配置的模型，或为项目提供 [自定义工作流图](/plugin-sdk/agent/custom-workflows)。
 
 ## 架构概览
 
@@ -27,10 +27,10 @@ OpenFic 插件系统允许你在不修改主程序代码的情况下扩展应用
 
 | 组件 | 说明 |
 | :--- | :--- |
-| `PluginHost` | 管理插件发现、清单校验、安装与失败回滚、启用停用、重载、日志和定时任务。 |
+| `PluginHost` | 管理插件发现、清单校验、安装与失败回滚、启用停用、重载、日志和定时任务，见 [运行生命周期](/plugin-sdk/fundamentals/lifecycle-and-context)。 |
 | `PluginContext` | 在每次命令、钩子或工具调用时创建，提供隔离的配置和数据作用域，并负责权限校验。 |
-| `BusinessAPI` | 将插件的数据请求转发到内部 FastAPI 业务接口。写入完成后会同步协作编辑状态并广播 `data.changed` 事件。 |
-| 前端宿主 | 渲染声明式视图或沙箱 Iframe 视图，并向插件开放编辑器、选区、标签页、浮层和提示等接口。 |
+| `BusinessAPI` | 将插件的数据请求转发到内部 FastAPI 业务接口，见 [业务数据](/plugin-sdk/data-and-services/business-api)。写入完成后会同步协作编辑状态并广播 [`data.changed`](/plugin-sdk/fundamentals/events-and-sync) 事件。 |
+| 前端宿主 | 渲染 [声明式 UI](/plugin-sdk/ui/declarative-ui) 或 [沙箱 Iframe 视图](/plugin-sdk/ui/iframe-and-sdk)，并向插件开放编辑器、选区、标签页、浮层和提示等接口。 |
 
 ## 两种界面模式
 
@@ -41,7 +41,7 @@ OpenFic 插件系统允许你在不修改主程序代码的情况下扩展应用
 | **适用场景** | 表单面板、统计卡片、工具栏按钮、状态栏、右键菜单、设置页 | 画布、关系图谱、复杂编辑器或已有 Web 应用 |
 | **代码运行位置** | 后端 Python 命令 | 浏览器沙箱 Iframe |
 | **组件与样式** | 使用宿主内置的 [Radix Themes](https://www.radix-ui.com/themes/docs/overview/getting-started) 与 OpenFic 组件，界面风格和明暗主题会随主应用同步 | 自行编写 HTML、CSS 和 JavaScript |
-| **局部样式** | 支持 `UIDocument.css`，经 PostCSS 编译并限定在当前视图和 Portal 内 | 独立文档作用域 |
+| **局部样式** | 支持 `UIDocument.css`，经 PostCSS 编译并限定在当前视图和 Portal 内，见 [声明式样式](/plugin-sdk/ui/scoped-css-and-devtools) | 独立文档作用域 |
 | **通信方式** | 后端返回序列化 JSON 树；交互事件回调后端或执行 `local.*` 动作，通过 `effects` 调用宿主接口 | 宿主向 HTML `<head>` 注入 `sdk.js`，页面通过 `window.OpenFic` 与宿主通信 |
 | **隔离方式** | 组件白名单与属性校验，不执行插件前端脚本 | `sandbox="allow-scripts"`，CSP 设置 `connect-src 'none'`，仅能通过 SDK 桥接调用 |
 | **前端构建** | 不需要 | 简单页面可直接交付，使用前端框架时需要构建输出到 `resources` 目录 |
@@ -58,10 +58,10 @@ OpenFic 提供 13 个界面插槽，对应应用中的不同挂载位置：
 | :--- | :--- | :--- | :--- |
 | 扩展与设置 | `sidebar.extensions` | 声明式 / Iframe | 点击左侧扩展入口打开的插件页面 |
 | | `settings` | 声明式 / Iframe | 系统设置中的插件页面 |
-| 应用浮层 | `app.overlay` | 声明式 / Iframe | 对话框、气泡，或无界面的后台 Iframe |
+| 应用浮层 | `app.overlay` | 声明式 / Iframe | 对话框、气泡，或无界面的后台视图 |
 | 编辑器与状态栏 | `editor.toolbar` | 声明式 | 章节和笔记编辑器工具栏按钮 |
-| | `statusbar` | 声明式 / Iframe | 应用底部状态栏 |
-| | `editor.statusbar` | 声明式 / Iframe | 编辑器底部状态栏 |
+| | `statusbar` | 后端状态命令 | 应用底部状态栏 |
+| | `editor.statusbar` | 后端状态命令 | 编辑器底部状态栏 |
 | 选区与右键菜单 | `menu.selection` | 声明式 | 文本选中或右键菜单，支持章节、笔记、角色、世界书、Agent 消息和输入框 |
 | | `menu.chapter` | 声明式 | 章节列表右键菜单 |
 | | `menu.volume` | 声明式 | 分卷列表右键菜单 |
@@ -70,14 +70,14 @@ OpenFic 提供 13 个界面插槽，对应应用中的不同挂载位置：
 | | `menu.character` | 声明式 | 角色列表右键菜单 |
 | | `menu.world-info-entry` | 声明式 | 世界书条目右键菜单 |
 
-各插槽对 `presentation`、`icon` 和权限的具体要求见 [插件清单](/plugin-sdk/fundamentals/manifest-and-capabilities#视图与插槽)。
+各插槽对 `presentation`、`icon` 和权限的具体要求见 [插件清单](/plugin-sdk/fundamentals/manifest-and-capabilities#视图与插槽)。其中 `statusbar` 和 `editor.statusbar` 禁止声明 `entry`，始终通过后端 `status` 命令渲染状态项，不会挂载 Iframe。
 
 ## 权限与安全机制
 
 - 插件必须在 `plugin.json` 的 `capabilities` 中声明需要的权限，访问外部 HTTP 服务时还要填写 `network_hosts`。未声明的能力会在检查或运行时被拒绝。
 - 只有 `resources` 列出的文件或目录才能被浏览器或 `assets.read` 读取，且不能包含 `entry` 入口文件、`plugin.json` 和 `plugin.dev.json`。
 - 安装或更新插件时需要用户确认信任。升级会先在临时目录完成校验，再原子替换旧目录；如果新版本激活失败，会自动恢复旧版本。
-- 标记为 `secret: true` 的配置项和 `secrets` 存储使用 Fernet 加密保存。前端桥接无法调用 `secrets.get`，错误日志也会对常见的密钥字段和 `Bearer` Token 做脱敏处理。
+- 标记为 `secret: true` 的配置项和 `secrets` 存储使用 Fernet 加密保存。桥接接口 `sdk_call` 会无条件拒绝 `secrets.get`，重载错误日志也会对常见的密钥字段和 `Bearer` Token 做脱敏处理。
 
 ## 继续阅读
 

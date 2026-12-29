@@ -30,16 +30,16 @@ async def summarize(context, params):
 
 ## 控制 Agent 会话
 
-通过 `context.agent`（需声明 `agent.invoke` 权限）可以驱动完整的智能体对话流程：
+通过 `context.agent` 可以驱动完整的 Agent 对话流程：
 
-| 方法 | 说明 |
-| :--- | :--- |
-| `start(project_id, model_id, **options)` | 调用 `POST /agent/sessions` 创建新会话。 |
-| `send(session_id, message, **options)` | 调用 `POST /agent/sessions/{session_id}/message` 发送用户消息。 |
-| `cancel(session_id)` | 调用 `POST /agent/sessions/{session_id}/cancel` 中止正在运行的会话。 |
-| `tools()` | 列出当前可用的内置非插件工具及其 JSON Schema。 |
-| `call_tool(name, arguments)` | 在活动版本化会话内调用内置工具（见 [自定义工具](/plugin-sdk/agent/custom-tools#调用内置工具)）。 |
-| `context_messages(messages, builtin=True)` | 额外需要 `agent.hooks` 权限。当 `builtin=True` 且存在 `max_context_tokens` 时先执行内置 `build_context`，再经过插件提示词钩子管道返回最终 LangChain 消息列表。 |
+| 方法 | 所需权限 | 说明 |
+| :--- | :--- | :--- |
+| `start(project_id, model_id, **options)` | `agent.invoke` + `sessions.write` | 调用 `POST /agent/sessions` 创建新会话，返回含 `session_id` 的响应字典。 |
+| `send(session_id, message, **options)` | `agent.invoke` + `sessions.write` | 调用 `POST /agent/sessions/{session_id}/message` 发送用户消息。 |
+| `cancel(session_id)` | `agent.invoke` + `sessions.write` | 调用 `POST /agent/sessions/{session_id}/cancel` 中止正在运行的会话。 |
+| `tools()` | `agent.invoke` | **同步方法**，列出当前可用的内置非插件工具及其 JSON Schema。不要使用 `await` 调用。 |
+| `call_tool(name, arguments)` | `agent.invoke` | 在活动版本化会话内调用内置工具（见 [自定义工具](/plugin-sdk/agent/custom-tools#调用内置工具)）。 |
+| `context_messages(messages, *, builtin=True)` | `agent.hooks` | `builtin` 为 keyword-only 参数；不需要 `agent.invoke`。当 `builtin=True` 且存在 `max_context_tokens` 时先执行内置 `build_context`，再经过插件提示词钩子管道返回 LangChain 消息列表。 |
 
 ## 调用示例
 
@@ -52,13 +52,15 @@ async def summarize(context, params):
             model_id=params["modelId"],
         )
         return await context.agent.send(
-            session["id"],
+            session["session_id"],
             "请检查第一章与第二章的时间线是否一致。",
         )
     ```
   </Tab>
 
   <Tab title="Iframe SDK">
+    Iframe 通过 `/rpc` 发起的调用不包含活动 Agent 的 `model_config`，因此必须显式传入 `modelId`：
+
     ```ts src/main.ts
     import OpenFic from "@openfic/plugin-sdk";
 
@@ -67,7 +69,7 @@ async def summarize(context, params):
         { role: "system", content: "生成三条角色起名建议。" },
         { role: "user", content: "背景：沿海悬疑小说。" },
       ],
-      undefined,
+      "your-model-id",
       { temperature: 0.7 },
     );
     console.log(reply.content);

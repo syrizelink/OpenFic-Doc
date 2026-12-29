@@ -29,8 +29,8 @@ OpenFic 为每个插件提供相互隔离的数据持久化空间和静态资源
 `secrets` 的方法签名与 `storage` 完全一致，值会使用宿主生成的 `0600` 权限 `.secret-key`（Fernet）加密落盘。
 
 - 后端 Python 可以完整执行 `get`、`set`、`delete` 和 `keys`。
-- 前端桥接层 `window.OpenFic.secrets` **仅暴露 `set`、`delete` 和 `keys`**，调用 `sdk.secrets.get` 会抛出 `PermissionError`。
-- 使用 `context.oauth` 完成授权后，宿主会自动把令牌对象写入键名 `"oauth.tokens"`。
+- 通用分发入口 `sdk_call` 会无条件拒绝 `secrets.get`（包括 `context.call("secrets.get", ...)` 与前端桥接 `window.OpenFic.secrets`），抛出 `PermissionError`。Python 代码必须直接调用 `await context.secrets.get(...)`。
+- 使用 [`context.oauth`](/plugin-sdk/data-and-services/http-and-oauth) 完成授权后，宿主会自动把令牌对象写入键名 `"oauth.tokens"`。
 
 <Note>
   不要把 `secrets.get()` 读出的明文密钥直接返回给前端、写入 `storage` 或打印到 `context.log()` 中。
@@ -59,7 +59,7 @@ OpenFic 为每个插件提供相互隔离的数据持久化空间和静态资源
 }
 ```
 
-单个资源通过桥接读取时大小不能超过 `3 MiB - 4096 B`。
+单个资源通过桥接读取时大小不能超过 `3 MiB - 4 KiB`。
 
 ## 调用示例
 

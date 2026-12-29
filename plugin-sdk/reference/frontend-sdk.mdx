@@ -2,7 +2,7 @@
 title: "前端 SDK"
 ---
 
-Iframe 视图运行时由宿主自动注入 `sdk.js` 并挂载 `window.OpenFic`（版本 `2.0.0`）。TypeScript 项目可本地安装 `@openfic/plugin-sdk`（`file:.../packages/plugin-sdk`）或下载 `GET /api/v1/plugins/sdk.d.ts` 获取类型声明。
+Iframe 视图运行时由宿主自动注入 `sdk.js` 并挂载 `window.OpenFic`（版本 `2.0.0`）。TypeScript 项目可本地安装 `@openfic/plugin-sdk`（同时提供默认导出、命名导出 `OpenFic` 与 `getSDK()`），或下载 `GET /api/v1/plugins/sdk.d.ts` 获取类型声明。入门示例见 [Iframe 视图](/plugin-sdk/ui/iframe-and-sdk)。
 
 ## 核心与 RPC
 
@@ -36,13 +36,15 @@ Iframe 视图运行时由宿主自动注入 `sdk.js` 并挂载 `window.OpenFic`�
 | :--- | :--- |
 | `OpenFic.http.request(method, url, options?)` | 发起白名单 HTTP 请求（`headers`、`json`、`body`、`form`），返回 `HTTPResponse`。 |
 | `OpenFic.models.complete(messages, modelId?, options?)` | 调用已配置模型（`temperature`、`max_tokens`、`top_p`）。 |
-| `OpenFic.workflow.select(projectId, provider)` | 为项目切换或清除当前插件的工作流。 |
+| `OpenFic.workflow.select(projectId, provider)` | 为项目切换或清除当前插件的工作流，需 `agent.graph` + `projects.read`。 |
 | `OpenFic.hooks.preview(event, data)` | 预览运行指定钩子事件。 |
 | `OpenFic.events.on` / `emit(event, data?)` | 订阅事件或向宿主广播 `plugin.<id>.<event>`。 |
-| `OpenFic.agent.tools()` | 列出可用内置工具。 |
-| `OpenFic.agent.start(projectId, modelId, options?)` | 创建 Agent 会话。 |
-| `OpenFic.agent.send(sessionId, message, options?)` | 向会话发送消息。 |
-| `OpenFic.agent.cancel(sessionId)` | 取消运行中的会话。 |
+| `OpenFic.agent.tools()` | 列出可用内置非插件工具，需 `agent.invoke`。 |
+| `OpenFic.agent.start(projectId, modelId, options?)` | 创建 Agent 会话，需 `agent.invoke` + `sessions.write`。 |
+| `OpenFic.agent.send(sessionId, message, options?)` | 向会话发送消息，需 `agent.invoke` + `sessions.write`。 |
+| `OpenFic.agent.cancel(sessionId)` | 取消运行中的会话，需 `agent.invoke` + `sessions.write`。 |
+
+以下接口未提供快捷包装，需通过 `OpenFic.call(...)` 调用：`sdk.oauth.start`、`sdk.workflow.providers`、`host.ui.tools`、`host.assistant.quote`、`host.editor.read`（需传入 `{ summary: true }` 时）以及 `host.editor.setMode`。
 
 ## 编辑器、标签页与界面
 
@@ -65,7 +67,7 @@ Iframe 视图运行时由宿主自动注入 `sdk.js` 并挂载 `window.OpenFic`�
 | 桥接与运行态 | `OpenFicSDK`、`Context`、`RequestOptions`、`Resource`、`Store`、`HTTPResponse`、`ChatMessage` |
 | 工作区与选区 | `EditorSnapshot`、`SelectionSnapshot`、`SelectionRange`、`SelectionPosition`、`TabArea`、`TabKind`、`TabInfo`、`TabAreaState`、`TabsSnapshot` |
 
-## postMessage 限制
+## 通信限制
 
 | 项目 | 值 |
 | :--- | :--- |
@@ -74,5 +76,6 @@ Iframe 视图运行时由宿主自动注入 `sdk.js` 并挂载 `window.OpenFic`�
 | 单次调用超时 | `125s` |
 | 单视图最大在途请求数 | `8` |
 | `sdk.*` / `host.*` 参数上限 | `4 MiB` |
-| 自定义命令参数上限 | `64 KiB` |
-| 视图票据有效期 / 全局上限 | `900s` / `4096` |
+| 自定义命令参数上限 | `64,000` 字节 / 字符 |
+| 后端命令返回 JSON 上限 | `4 MiB` |
+| 视图票据有效期 / 全局上限 | `900s` / `4,096` |

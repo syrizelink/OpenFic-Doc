@@ -15,7 +15,7 @@ title: "Python SDK"
 
 | 方法 | 命名 / 范围约束 | 所需权限 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `register_command(name, handler)` | `^[a-z][a-z0-9_.-]{0,79}$` | 无 | `async def handler(context, params)`。 |
+| `register_command(name, handler)` | `^[a-z][a-z0-9_.-]{0,79}$` | 无 | 支持同步 `def` 或 `async def handler(context, params)`。 |
 | `register_tool(name, description, schema, handler, *, category, display_name, access_level="write", icon=None, title=None, detail=None)` | `^[a-z][a-z0-9_]{0,39}$`；`schema` 为 Draft 2020-12 `object`，禁止外部 `$ref` | `agent.tools` | 暴露名为 `plugin_<id>_<name>`（`-` 转 `_`）。 |
 | `register_hook(event, handler, *, priority=0)` | `event` 属于 `EVENTS` | `agent.hooks`（`editor.change` 另需 `editor.read`） | `priority` 升序；`async def handler(context, data, next)`。 |
 | `register_graph(name, factory)` | `^[a-z][a-z0-9-]{0,39}$` | `agent.graph` | 对外 ID 为 `<plugin_id>/<name>`；`factory(context, model)` 返回带 `ainvoke` 的 Runnable。 |
@@ -36,17 +36,17 @@ title: "Python SDK"
 | `resource(name)` | 对应资源读写权限 | `list(project_id=None, **query)`、`get(id)`、`create(values, project_id=None)`、`update(id, values)`、`delete(id)`。 |
 | `projects` / `chapters` / `notes` | 对应资源读写权限 | `resource(...)` 的快捷属性。 |
 | `assets` | `ui` | `read(name)`，返回 `{ name, mime, base64 }`（上限 `3 MiB - 4 KiB`）。 |
-| `providers` | `credentials.read` | `get_credential(provider_id)`（不支持 OAuth 提供商）。 |
+| `providers` | `credentials.read` | `get_credential(provider_id) -> str \| None`，不支持 OAuth 提供商。 |
 | `storage` | `storage` | `get(key, default=None)`、`set(key, value)`、`delete(key)`、`keys(prefix="")`。 |
 | `secrets` | `secrets` | 同 `storage`，底层使用 Fernet 加密。 |
 | `files` | `files` | `read(name)`、`write(name, text)`、`delete(name)`、`list(name="")`。 |
 | `http` | `network` + `network_hosts` | `request(method, url, *, headers=None, json=None, body=None, form=None)`。 |
 | `oauth` | `network` + `secrets` | `start(*, authorization_url, token_url, client_id, client_secret="", scopes, extra=None)`。 |
 | `models` | `agent.models` | `create(model_id=None, **options)`、`complete(messages, model_id=None, **options)`、`invoke(model, messages)`。 |
-| `agent` | `agent.invoke`（`context_messages` 另需 `agent.hooks`） | `start`、`send`、`cancel`、`tools`、`call_tool`、`context_messages`。 |
-| `emit(event, data)` | `events` | 广播 `plugin.<plugin_id>.<event>`（上限 `256 KiB`）。 |
+| `agent` | 视方法而定 | `tools()`（同步，`agent.invoke`）、`call_tool()`（`agent.invoke`）、`start`/`send`/`cancel`（`agent.invoke` + `sessions.write`）、`context_messages(messages, *, builtin=True)`（仅 `agent.hooks`）。 |
+| `emit(event, data)` | `events` | 广播 `plugin.<plugin_id>.<event>`，负载上限 `256,000` 字节。 |
 | `invalidate_ui(view_id=None)` | `ui` | 广播 `ui.invalidate`。 |
-| `log(message, level="info")` | 无 | 写入 `.logs/<plugin_id>.jsonl`（最长 `4000` 字符）。 |
+| `log(message, level="info")` | 无 | 写入 `.logs/<plugin_id>.jsonl`，单条最长 `4,000` 字符。 |
 
 ## sdk_call 方法索引
 
@@ -61,7 +61,7 @@ title: "Python SDK"
 | `data.projects` | `context.data.list_projects()` |
 | `data.entities` | `context.data.project_entities(params["projectId"])` |
 | `storage.get/set/delete/keys` | 对应 `context.storage.*` |
-| `secrets.get/set/delete/keys` | 对应 `context.secrets.*`（前端桥接禁止 `secrets.get`） |
+| `secrets.set/delete/keys` | 对应 `context.secrets.*`。`sdk_call` 无条件拒绝 `secrets.get`，Python 请直接调用 `await context.secrets.get(...)`。 |
 | `files.read/write/delete/list` | 对应 `context.files.*` |
 | `http.request` | `context.http.request(**params)` |
 | `oauth.start` | `context.oauth.start(**params)` |
@@ -69,8 +69,8 @@ title: "Python SDK"
 | `agent.tools` / `agent.start` / `agent.send` / `agent.cancel` | 对应 `context.agent.*` |
 | `events.emit` | `context.emit(params["event"], params.get("data", {}))` |
 | `hooks.preview` | 预览触发除 `usage.recorded` 与 `turn.settled` 外的钩子（需 `agent.hooks`） |
-| `workflow.providers` | 列出已启用插件注册的所有工作流提供者（需 `agent.graph`） |
-| `workflow.select` | 为项目绑定或取消当前插件的工作流（需 `agent.graph`） |
+| `workflow.providers` | 列出已启用插件注册的所有工作流提供者（需 `agent.graph`）。 |
+| `workflow.select` | 为项目绑定或取消当前插件的工作流，需 `agent.graph` + `projects.read`，`provider` 传短图名。 |
 | `log` | `context.log(params["message"], params.get("level", "info"))` |
 
 ## 宿主 HTTP 接口
@@ -81,8 +81,8 @@ title: "Python SDK"
 | `PUT /api/v1/plugins/order` | 更新插件排序。 |
 | `GET /api/v1/plugins/catalogue` | 获取完整权限、插槽、事件、声明式 UI 与业务路由目录。 |
 | `POST /api/v1/plugins` | 上传 ZIP 安装插件（需 `trusted=true`）。 |
-| `POST /api/v1/plugins/repository` | 从公开 GitHub 仓库或分支 URL 安装插件。 |
-| `PUT /api/v1/plugins/{plugin_id}/package` | 原子更新插件包。 |
+| `POST /api/v1/plugins/repository` | 从公开 GitHub 仓库或分支 URL 安装插件，需 `trusted=true`，支持可选 UUID `operation_id`。 |
+| `PUT /api/v1/plugins/{plugin_id}/package` | 原子更新插件包，需 `trusted=true`，支持可选 UUID `operation_id`。 |
 | `GET /api/v1/plugins/{plugin_id}/package` | 导出已安装插件 ZIP。 |
 | `PATCH /api/v1/plugins/{plugin_id}/enabled` | 启用或停用插件。 |
 | `POST /api/v1/plugins/{plugin_id}/reload` | 重新校验并热重载插件。 |
