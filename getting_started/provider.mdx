@@ -3,63 +3,48 @@ title: "连接模型提供商"
 ---
 
 <Note>
-  在 OpenFic 中，**模型提供商** 与 **模型** 是分离的，你需要先连接模型提供商再创建模型以开始使用
+  在 OpenFic 中，**模型提供商** 与 **模型** 是分开配置的，请先连接提供商，再创建模型。
 </Note>
 
-OpenFic 基于内置的[目录](https://models.dev/)广泛的支持多种模型提供商，例如 OpenAI、Anthropic、OpenRouter等等，只需输入你的API Key即可。
+OpenFic 基于内置的 [目录](https://models.dev/) 支持 OpenAI、Anthropic、OpenRouter 等常见提供商，填入 API Key 即可使用。
 
-任何支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini Generative Language 协议的提供商或是本地模型服务，都可以通过自定义Base URL进行连接。
+任何兼容 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Gemini Generative Language 协议的服务，以及本地模型服务，都可以通过自定义 Base URL 接入。
 
 ## 连接一个提供商
 
 <Note>
-  在开始之前，请先准备好所要连接的提供商的API Key
+  开始前，请先准备好目标提供商的 API Key。
 </Note>
 
 <Steps>
   <Step title="进入提供商页面">
-    于左侧边栏底部打开`设置`面板，此处显示了所有可配置项。
-
-    在左侧列表中找到`提供商`后点击进入。
+    点击左侧边栏底部的⌈设置⌋打开设置面板，在左侧列表中选择⌈提供商⌋。
 
     <Frame>
       ![Provider Empty](/images/screenshot/provider-empty.png "Provider Empty")
     </Frame>
   </Step>
   <Step title="添加连接">
-    点击`新建连接`按钮，在弹出的表单中填写相关信息。
+    点击⌈新建连接⌋，在弹窗中填写连接信息：
 
-    在`备注名称`处，可以填写易识别的名称，以便于在添加多个相同来源的提供商时做区分，如果不填写，会显示为提供商名称或 Base URL。
-
-    点击`提供商类型`以选择所需的提供商类型，对于绝大多数的提供商，应都能够在其中找到。
-
-    如果所需的提供商不在目录中，可以选择 **OpenAI Compatible**、**OpenAI Compatible (Responses)**、**Anthropic Compatible** 和 **Gemini Compatible** 类型，这几种提供商类型允许你填入**自定义**的 Base URL 以进行连接。
-
-    OpenAI Compatible：基于 [**OpenAI Chat Completions API**](https://developers.openai.com/api/reference/chat-completions/overview) 格式进行连接。
-
-    OpenAI Compatible (Responses)：基于 [OpenAI Responses API](https://developers.openai.com/api/reference/responses/overview) 格式进行连接。
-
-    Anthropic Compatible：基于 [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages) 格式进行连接。
-
-    Gemini Compatible：基于 [Gemini Generative Language API](https://ai.google.dev/gemini-api/docs) 格式进行连接。
+    - ⌈备注名称⌋：用于区分同一来源的多个连接；留空时默认显示提供商名称或 Base URL。
+    - ⌈提供商类型⌋：在下拉列表中选择目标提供商。如果所需服务不在内置目录中，可以选择以下自定义类型并填写⌈服务 URL⌋：
+      - `OpenAI Compatible`：基于 [OpenAI Chat Completions API](https://developers.openai.com/api/reference/chat-completions/overview) 协议。
+      - `OpenAI Compatible (Responses)`：基于 [OpenAI Responses API](https://developers.openai.com/api/reference/responses/overview) 协议。
+      - `Anthropic Compatible`：基于 [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages) 协议。
+      - `Gemini Compatible`：基于 [Gemini Generative Language API](https://ai.google.dev/gemini-api/docs) 协议。
 
     <Frame>
       ![Provider Create](/images/screenshot/provider-create.png "Provider Create")
     </Frame>
   </Step>
   <Step title="验证连接">
-    完成填写后，你可以通过点击`验证连接`来确认供应商是否可达。
+    填写完成后，可以点击⌈验证连接⌋测试服务是否可达。
 
-    在验证过程中，会向以下链接发送请求，通过其返回状态判定是否可连接。
-
-    ```shellscript
-    <BASE_URL>/models
-    ```
+    验证过程会按协议请求提供商的模型列表接口（多数 OpenAI 兼容服务为 `<BASE_URL>/models`；`Gemini Compatible` 为 `<BASE_URL>/v1beta/models`；`Anthropic Compatible` 会规范化到 `/v1/models`）。
 
     <Warning>
-      验证连接并**不一定准确**，仅供参考！！
-
-      由于并不是所有提供商均提供了可访问的模型获取接口，且部分提供商在访问该接口时并不需要认证 API Key，因此验证失败有时不等同于无法连接，请以实际使用情况为准。
+      验证结果仅供参考。部分提供商未开放模型列表接口，或访问该接口不校验 API Key，因此验证失败不代表一定无法对话，验证成功也不代表实际推理一定正常。
     </Warning>
 
     <Frame>
@@ -70,21 +55,25 @@ OpenFic 基于内置的[目录](https://models.dev/)广泛的支持多种模型�
 
 ### 自定义请求头（可选）
 
-部分中转服务或私有部署接口要求额外携带 HTTP 请求头。在新建或编辑连接表单中展开 **请求头（可选）**，点击 **添加请求头** 即可按 `Header Name` 与 `Value` 填写，留空或不需要时直接跳过。
+仅在选择自定义兼容类型（`OpenAI Compatible`、`OpenAI Compatible (Responses)`、`Anthropic Compatible`、`Gemini Compatible`）时，表单中会直接显示⌈请求头 (可选)⌋区域。如需携带额外的 HTTP 请求头，点击区域右侧的 `+`（⌈添加请求头⌋）图标按钮，按 `Header Name` 与 `Value` 填写即可。
 
 ## 登录一个提供商（OAuth）
 
-除 API Key 外，OpenFic 支持通过 **OpenAI Codex** 使用 ChatGPT 账户直接授权登录：
+除 API Key 外，OpenFic 支持通过 `OpenAI Codex` 使用 ChatGPT 账户授权登录：
 
 <Steps>
-  <Step title="发起登录">
-    在 **设置 → 提供商** 页面点击 **使用 ChatGPT 登录**。如果此前已保存过账户或工作区，可在弹窗中选择已有注册，或选择 **使用其他账户或工作区（新注册）**。
+  <Step title="在新建连接中选择 OpenAI Codex">
+    在⌈设置⌋ → ⌈提供商⌋中点击⌈新建连接⌋，打开⌈提供商类型⌋下拉框，在⌈内置⌋分组下选择⌈OpenAI Codex⌋。
+
+    如果此前已保存过账户或工作区，可在⌈已保存的账户或工作区⌋中选择已有项，或选择⌈使用其他账户或工作区（新注册）⌋。然后点击⌈使用 ChatGPT 登录⌋。
   </Step>
   <Step title="在浏览器完成授权">
-    按照提示在浏览器中登录并同意授权。若 OpenFic 运行在本机桌面端，授权完成后通常会自动回调并显示 **OpenAI Codex 已连接**。
+    按页面提示登录 ChatGPT 并同意授权。当 OpenFic 后端运行在本机且浏览器可直接访问 `127.0.0.1` 回调端口时，授权完成后会自动完成连接。
   </Step>
-  <Step title="异地部署时手动粘贴回调链接">
-    如果 OpenFic 后端部署在云端或与浏览器不在同一网络，自动回调可能无法访问本机地址。此时等浏览器页面显示 `"OpenAI Codex 已连接，可以关闭此窗口"` 后，复制地址栏中的**完整回调链接**，粘贴到弹窗的 **手动输入回调链接** 输入框中并点击 **完成授权**。
+  <Step title="异地部署时手动输入回调链接">
+    如果 OpenFic 后端部署在远端服务器或与浏览器不在同一网络，授权结束后浏览器跳转到 `http://127.0.0.1:<端口>/api/v1/openai-codex/auth/callback?...` 时，由于本机没有对应的 OpenFic 服务，页面会显示无法连接。
+
+    此时直接复制浏览器地址栏中的**完整 URL**，回到弹窗展开⌈手动输入回调链接⌋，将其粘贴到⌈完整回调链接⌋输入框并点击⌈完成授权⌋。
 
     <Warning>
       回调链接包含一次性授权码，请勿分享给他人；单次授权有效期为 10 分钟。
@@ -92,7 +81,7 @@ OpenFic 基于内置的[目录](https://models.dev/)广泛的支持多种模型�
   </Step>
 </Steps>
 
-命令行用户也可使用本机授权并将加密凭据文件导入远端实例：
+命令行用户也可在本机完成授权后，将加密凭据文件导入远端实例（执行时会提示设置与输入传输口令）：
 
 ```bash
 # 在有浏览器的本机生成加密凭据文件
@@ -102,18 +91,23 @@ openfic openai-codex auth
 openfic openai-codex import --input /path/to/openai-codex-credential.ofc
 ```
 
-已保存的 OAuth 账户可在提供商列表中执行 **重新授权** 或 **删除已保存账号**。注意删除账号会同时删除关联连接，并导致依赖它的模型不可用。
+已保存的 OAuth 账户管理入口如下：
+
+- **重新授权**：在提供商列表中点击该 `OpenAI Codex` 连接右侧的编辑图标按钮，在⌈编辑连接⌋弹窗内点击⌈重新授权⌋。
+- **删除已保存账号**：点击⌈新建连接⌋并选择⌈OpenAI Codex⌋，展开⌈已保存的账户或工作区⌋下拉框，点击对应账户旁的删除图标按钮。删除账号会同时删除关联连接，并导致依赖它的模型不可用。
 
 ## 编辑提供商
 
-一旦提供商新建后，其类型将被锁定，不允许更改。
+连接创建后，⌈提供商类型⌋会被锁定，不能更改：
 
-不过你仍然可以修改**备注**、**API Key** 和**自定义请求头**。
+- 自定义兼容类型可修改⌈备注名称⌋、⌈服务 URL⌋、⌈API Key⌋和⌈请求头 (可选)⌋。
+- 内置目录提供商可修改⌈备注名称⌋和⌈API Key⌋。
+- `OpenAI Codex` 连接仅支持⌈重新授权⌋，不能修改备注、API Key 或请求头。
 
 <Note>
-  编辑提供商时，验证连接仍然可用，但出于安全考虑，不会使用已保存的 API Key，而是使用此时输入框内的值进行认证。如需重新验证，请先重新输入 API Key。
+  编辑连接时，⌈验证连接⌋会使用当前输入框内的值发起校验，不会使用已保存且被掩码隐藏的 API Key 或请求头值。如需重新验证，请先填入完整的新值。
 </Note>
 
 ## 删除提供商
 
-删除提供商时，其对应创建的模型不会被自动删除，你需要手动清理那些遗留的模型以避免运行出错。
+删除提供商不会自动删除它下面创建的模型，请手动清理遗留模型以避免调用出错。

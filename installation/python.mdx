@@ -4,11 +4,11 @@ icon: "python"
 ---
 
 <Note>
-  在开始之前，请确保你的系统上已经安装了 [Python](https://www.python.org/downloads/)
+  开始前，请确保系统已安装 [Python](https://www.python.org/downloads/)。
 </Note>
 
 <Warning>
-  OpenFic 仅支持 **Python 3.12 和 3.13**，如果使用其它版本可能会在安装或运行时出错
+  OpenFic 仅支持 **Python 3.12 和 3.13**，使用其他版本可能在安装或运行时出错。
 </Warning>
 
 ## 快速开始
@@ -16,7 +16,7 @@ icon: "python"
 ### pip
 
 <Note>
-  直接使用 pip 进行安装可能会对系统的全局 Python 环境造成污染，如果你不希望影响现有环境，请考虑使用 uv、Conda或Venv
+  直接使用 `pip` 安装可能会影响系统全局 Python 环境。如需隔离环境，建议使用 uv、Conda 或 Venv。
 </Note>
 
 <Steps>
@@ -31,7 +31,7 @@ icon: "python"
     ```
   </Step>
   <Step title="打开 OpenFic">
-    等待启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
+    启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
   </Step>
 </Steps>
 
@@ -39,7 +39,7 @@ icon: "python"
 
 <Steps>
   <Step title="安装 uv">
-    前往 [Getting Started](https://docs.astral.sh/uv/getting-started/) 按照指引安装 uv。
+    前往 [Getting Started](https://docs.astral.sh/uv/getting-started/) 按照指引安装 `uv`。
   </Step>
   <Step title="运行 OpenFic">
     ```bash
@@ -47,7 +47,7 @@ icon: "python"
     ```
   </Step>
   <Step title="打开 OpenFic">
-    等待启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
+    启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
   </Step>
 </Steps>
 
@@ -55,7 +55,7 @@ icon: "python"
 
 <Steps>
   <Step title="安装 Anaconda 或 Miniconda">
-    前往 [Getting Started](https://www.anaconda.com/docs/getting-started/installation) 按照指引安装 Anaconda 或 Miniconda。
+    前往 [Getting Started](https://www.anaconda.com/docs/getting-started/installation) 按照指引安装 Anaconda 或 Miniconda。
   </Step>
   <Step title="创建 Conda 虚拟环境">
     ```shellscript
@@ -78,13 +78,13 @@ icon: "python"
     ```
   </Step>
   <Step title="打开 OpenFic">
-    等待启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
+    启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
   </Step>
 </Steps>
 
 ### Venv
 
-`venv` 是 Python 内置的虚拟环境工具
+`venv` 是 Python 内置的虚拟环境工具。
 
 <Steps>
   <Step title="创建虚拟环境">
@@ -92,7 +92,7 @@ icon: "python"
     python -m venv .venv
     ```
 
-    该命令会在当前目录下创建，因此在运行前请先切换至期望的安装路径
+    该命令会在当前目录下创建 `.venv`，运行前请先切换至期望的安装路径。
   </Step>
   <Step title="激活虚拟环境">
     Linux/macOS：
@@ -101,9 +101,15 @@ icon: "python"
     source .venv/bin/activate
     ```
 
-    Windows：
+    Windows（PowerShell）：
 
-    ```shellscript
+    ```powershell
+    .venv\Scripts\Activate.ps1
+    ```
+
+    Windows（CMD）：
+
+    ```cmd
     .venv\Scripts\activate
     ```
   </Step>
@@ -118,7 +124,7 @@ icon: "python"
     ```
   </Step>
   <Step title="打开 OpenFic">
-    等待启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
+    启动完成后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
   </Step>
 </Steps>
 
@@ -126,7 +132,7 @@ icon: "python"
 
 ### 自定义端口
 
-如果主机的 `8000` 端口已经被占用，可以使用 `--port` 指定其他端口：
+如果主机的 `8000` 端口已被占用，可以使用 `--port` 指定其他端口：
 
 ```bash
 openfic serve --port 8080
@@ -136,15 +142,17 @@ openfic serve --port 8080
 
 ### 监听地址与访问密码
 
-默认仅监听本机 `127.0.0.1`。如需在局域网或服务器内暴露访问，可使用 `--host 0.0.0.0`，并建议配合 `--auth-password`（或环境变量 `OPENFIC_AUTH_PASSWORD`）开启登录密码保护：
+默认仅监听本机 `127.0.0.1`。如需在局域网或服务器内开放访问，可使用 `--host 0.0.0.0`，并配合 `OPENFIC_AUTH_PASSWORD` 环境变量开启登录密码保护：
 
 ```bash
-openfic serve --host 0.0.0.0 --port 8000 --auth-password "your-strong-password"
+OPENFIC_AUTH_PASSWORD="your-strong-password" openfic serve --host 0.0.0.0 --port 8000
 ```
+
+也可直接通过 `--auth-password` 传入密码，但在共享主机或服务器上，使用环境变量更稳妥，可避免密码出现在命令历史或进程列表中。
 
 ### 指定数据目录
 
-OpenFic 默认会将数据写入 `~/.openfic`，你可以通过环境变量 `OPENFIC_DATA_DIR` 指定其他目录：
+OpenFic 默认将数据写入 `~/.openfic`，可通过环境变量 `OPENFIC_DATA_DIR` 指定其他目录：
 
 Linux/macOS：
 
@@ -152,14 +160,14 @@ Linux/macOS：
 OPENFIC_DATA_DIR="$HOME/OpenFic/data" openfic serve
 ```
 
-Windows：
+Windows（PowerShell）：
 
 ```powershell
 $env:OPENFIC_DATA_DIR = "$HOME\OpenFic\data"
 openfic serve
 ```
 
-如果使用 `uvx`，请在启动命令前设置：
+如果使用 `uvx`，在启动命令前设置即可：
 
 ```bash
 OPENFIC_DATA_DIR="$HOME/OpenFic/data" uvx --python 3.12 openfic@latest serve
@@ -203,8 +211,8 @@ conda env remove -n openfic
 
 ### uv
 
-uvx 不会将 OpenFic 安装到当前 Python 环境，因此不需要单独卸载，需要时可以按照 [uv 缓存文档](https://docs.astral.sh/uv/concepts/cache/) 进行清理。
+`uvx` 不会将 OpenFic 安装到当前 Python 环境，无需单独卸载；需要释放磁盘空间时可参考 [uv 缓存文档](https://docs.astral.sh/uv/concepts/cache/) 清理缓存。
 
 <Warning>
-  卸载软件包或删除虚拟环境不会删除 `~/.openfic` 中的项目和配置。如果确认不再需要这些数据，请手动删除数据目录。
+  卸载软件包或删除虚拟环境不会删除 `~/.openfic` 中的项目和配置。如确认不再需要这些数据，请手动删除数据目录。
 </Warning>
