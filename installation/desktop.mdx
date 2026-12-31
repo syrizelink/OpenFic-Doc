@@ -16,7 +16,7 @@ icon: "desktop"
 | Linux | `linux-x86_64` | `linux-aarch64` | `.AppImage` 或 `.tar.gz` |
 
 <Note>
-  macOS 发布包目前未进行代码签名，首次打开时可能触发系统的安全提示，需在系统设置中手动允许运行。
+  macOS 发布包目前未进行代码签名，首次打开时可能触发系统的安全提示或无法安装，需在系统设置中手动允许运行。
 </Note>
 
 如果不清楚设备的系统架构，可以按以下步骤查看：
@@ -46,13 +46,34 @@ icon: "desktop"
 
 ## 数据和备份
 
-默认情况下，桌面版会将数据保存在 Electron 提供的系统用户数据目录（`userData`）中，而不是应用安装目录；使用本地实例时，也可以指定自定义数据目录。
+默认情况下，桌面版会将数据保存在系统用户数据目录（`userData`）中，而不是应用安装目录；在使用本地实例时，也可以指定自定义数据目录，用于存放数据。
 
-| 系统 | 默认数据目录位置 |
-| --- | --- |
-| Windows | `%APPDATA%` 下的应用数据目录 |
-| macOS | `~/Library/Application Support/OpenFic` |
-| Linux | `$XDG_CONFIG_HOME`（默认 `~/.config`）下的应用数据目录 |
+<table>
+  <colgroup>
+    <col width="100" />
+    <col width="489" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>系统</th>
+      <th>默认数据目录位置</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Windows</td>
+      <td>`%APPDATA%` 下的应用数据目录</td>
+    </tr>
+    <tr>
+      <td>macOS</td>
+      <td>`~/Library/Application Support/OpenFic`</td>
+    </tr>
+    <tr>
+      <td>Linux</td>
+      <td>`$XDG_CONFIG_HOME`（默认 `~/.config`）下的应用数据目录</td>
+    </tr>
+  </tbody>
+</table>
 
 如需查看当前路径，或执行数据迁移、备份与还原，可以通过顶部菜单栏 **实例(I)** → **数据管理** 进入，也可以点击本地实例卡片上的设置图标进入。**数据管理** 仅支持本地实例，不支持远程实例。
 
