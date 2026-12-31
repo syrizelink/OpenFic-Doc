@@ -122,7 +122,9 @@ docker run -d -p 8000:8000 -v "openfic:/data" \
   ghcr.io/syrizelink/openfic:latest
 ```
 
-若通过 Nginx 或 Caddy 等反向代理对外提供 HTTPS 访问，请确认已开启 WebSocket 转发，否则实时协作与 Agent 对话状态无法正常推送。更多远程访问方案见 [远程访问](/operations/remote-access)。
+若通过 Nginx 或 Caddy 等反向代理对外提供 HTTPS 访问，请确认已开启 WebSocket 转发，否则实时协作与 Agent 对话状态可能无法正常推送。
+
+更多远程访问方案见 [远程访问](/operations/remote-access)。
 
 ## 更新
 
