@@ -89,7 +89,7 @@ docker run -d -p 8080:8000 -v "openfic:/data" \
 
 ### 保存数据至本地目录
 
-默认命令使用 Docker named volume 持久化数据，也可以将主机目录直接挂载到 `/data`：
+默认命令使用 Docker Named Volume 持久化数据，也可以将主机目录直接挂载到 `/data`：
 
 ```bash
 docker run -d -p 8000:8000 -v "/absolute/path/to/openfic-data:/data" \
@@ -101,7 +101,7 @@ docker run -d -p 8000:8000 -v "/absolute/path/to/openfic-data:/data" \
 
 ### 固定版本
 
-OpenFic 遵循 [Semantic Versioning](https://semver.org/) 规范，可以使用 `:X.Y.Z` 标签拉取指定版本。所有可用版本可在 [Package Versions](https://github.com/syrizelink/OpenFic/pkgs/container/openfic/versions) 查询：
+OpenFic 的版本号制定遵循 [Semantic Versioning](https://semver.org/) 规范，可以使用 `:X.Y.Z` 标签拉取指定版本。所有可用版本可在 [Package Versions](https://github.com/syrizelink/OpenFic/pkgs/container/openfic/versions) 查询：
 
 ```bash
 docker run -d -p 8000:8000 -v "openfic:/data" \
