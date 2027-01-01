@@ -49,7 +49,7 @@ OpenFic 默认采用两个库文件来存放数据，分别是用于存储业务
 
 其中，业务数据可以通过内置的`db migrate`工具将数据从 SQLite 迁移到 PostgreSQL，这种迁移通常是无损的，这是由于内置的数据结构与相关查询在设计时已经尽量考虑了二者的差异以提高兼容性。
 
-而对于`checkpoints.db`而言，两种数据库分别对应着[LangGraph SQLite Checkpoint](https://reference.langchain.com/python/langgraph.checkpoint.sqlite)和[LangGraph Checkpoint Postgres](https://reference.langchain.com/python/langgraph.checkpoint.postgres)。这两种 Checkpoint Saver 的结构并不相同，很难在二者之间无缝的重用，因此无法将迁移这类数据。
+而对于`checkpoints.db`而言，两种数据库分别对应着[LangGraph SQLite Checkpoint](https://reference.langchain.com/python/langgraph.checkpoint.sqlite)和[LangGraph Checkpoint Postgres](https://reference.langchain.com/python/langgraph.checkpoint.postgres)。这两种 Checkpoint Saver 的结构并不相同，很难在二者之间无缝的重用，因此无法迁移这类数据。
 
 <Danger>
   迁移到 PostgreSQL 后，由于检查点数据会被丢弃，这会导致：无法回滚或分叉旧会话、中断或暂停的会话不再可继续（仍可通过发送新消息继续）
@@ -148,7 +148,7 @@ OpenFic 默认采用两个库文件来存放数据，分别是用于存储业务
 
     如果提示源数据库版本不匹配，请先使用最新版本的 OpenFic 在 SQLite 配置下启动一次，等待数据库升级完成且能够正常启动并访问后停止服务，再重新执行迁移。
 
-    在某些情况下，迁移会失败并提示`存在无法解析的外键引用`。迁移工具提供了的`--repair-orphaned-references`参数可以在导入时将可空的悬空引用置为`NULL`，并删除无法保留的悬空记录；该参数通常不会导致数据丢失或无法使用，但由于会使目标数据发生变化，请在确认错误内容并完成备份后再决定是否使用。
+    在某些情况下，迁移会失败并提示`存在无法解析的外键引用`。迁移工具提供的`--repair-orphaned-references`参数可以在导入时将可空的悬空引用置为`NULL`，并删除无法保留的悬空记录；该参数通常不会导致数据丢失或无法使用，但由于会使目标数据发生变化，请在确认错误内容并完成备份后再决定是否使用。
   </Step>
 </Steps>
 
