@@ -12,32 +12,116 @@
     "dark": "/images/dark.svg"
   },
   "navigation": {
-    "pages": [
-      "index",
+    "dropdowns": [
       {
-        "group": "安装",
-        "pages": [
-          "installation/docker",
-          "installation/python",
-          "installation/desktop",
-          "postgre-sql"
-        ],
-        "expanded": true
-      },
-      {
-        "group": "快速入门",
-        "expanded": true,
-        "pages": [
-          "getting_started/provider",
-          "getting_started/model",
-          "getting_started/first_step"
+        "dropdown": "使用文档",
+        "icon": "book-open",
+        "groups": [
+          {
+            "group": "概览",
+            "pages": [
+              "index"
+            ]
+          },
+          {
+            "group": "安装",
+            "expanded": true,
+            "pages": [
+              "installation/docker",
+              "installation/python",
+              "installation/desktop",
+              "postgre-sql"
+            ]
+          },
+          {
+            "group": "快速入门",
+            "expanded": true,
+            "pages": [
+              "getting_started/provider",
+              "getting_started/model",
+              "getting_started/first_step"
+            ]
+          },
+          {
+            "group": "功能",
+            "pages": [
+              "feature/skill",
+              "feature/agent"
+            ]
+          }
         ]
       },
       {
-        "group": "功能",
-        "pages": [
-          "feature/skill",
-          "feature/agent"
+        "dropdown": "插件开发",
+        "icon": "puzzle-piece",
+        "groups": [
+          {
+            "group": "入门",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/overview",
+              "plugin-sdk/getting-started/quickstart",
+              "plugin-sdk/getting-started/project-structure",
+              "plugin-sdk/getting-started/cli-and-debugging"
+            ]
+          },
+          {
+            "group": "核心概念",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/fundamentals/manifest-and-capabilities",
+              "plugin-sdk/fundamentals/lifecycle-and-context",
+              "plugin-sdk/fundamentals/events-and-sync"
+            ]
+          },
+          {
+            "group": "用户界面",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/ui/declarative-ui",
+              "plugin-sdk/ui/scoped-css-and-devtools",
+              "plugin-sdk/ui/iframe-and-sdk",
+              "plugin-sdk/ui/slots-and-overlays"
+            ]
+          },
+          {
+            "group": "工作区",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/workspace/editor-operations",
+              "plugin-sdk/workspace/tabs-and-navigation",
+              "plugin-sdk/workspace/assistant-integration"
+            ]
+          },
+          {
+            "group": "数据服务",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/data-and-services/business-api",
+              "plugin-sdk/data-and-services/storage-and-files",
+              "plugin-sdk/data-and-services/http-and-oauth"
+            ]
+          },
+          {
+            "group": "Agent 扩展",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/agent/custom-tools",
+              "plugin-sdk/agent/runtime-hooks",
+              "plugin-sdk/agent/models-and-sessions",
+              "plugin-sdk/agent/custom-workflows"
+            ]
+          },
+          {
+            "group": "API 参考",
+            "expanded": true,
+            "pages": [
+              "plugin-sdk/reference/python-sdk",
+              "plugin-sdk/reference/frontend-sdk",
+              "plugin-sdk/reference/ui-effects",
+              "plugin-sdk/reference/cli"
+            ]
+          }
         ]
       }
     ]
@@ -48,21 +132,25 @@
     "href": "https://github.com/syrizelink/OpenFic"
   },
   "navbar": {
-    "primary": {
-      "type": "github",
-      "href": "https://github.com/syrizelink/OpenFic"
-    }
+    "links": [
+      {
+        "label": "GitHub",
+        "href": "https://github.com/syrizelink/OpenFic",
+        "icon": "github"
+      }
+    ]
   },
   "contextual": {
     "options": [
       "copy",
       "view",
-      "download-pdf",
       "chatgpt",
       "claude",
       "grok",
-      "aistudio"
-    ]
+      "aistudio",
+      "perplexity"
+    ],
+    "display": "header"
   },
   "background": {
     "color": {
@@ -74,7 +162,13 @@
   },
   "styling": {
     "eyebrows": "breadcrumbs",
-    "latex": true
+    "latex": true,
+    "codeblocks": {
+      "theme": {
+        "light": "one-light",
+        "dark": "one-dark-pro"
+      }
+    }
   },
   "metadata": {
     "timestamp": false
@@ -85,10 +179,6 @@
   "fonts": {
     "family": "Noto Serif SC"
   },
-  "banner": {
-    "content": "🔔本文档仍在编写中，一些内容可能随时发生变化，请以实际功能为准",
-    "dismissible": true,
-    "type": "info"
-  },
-  "description": "A cross-platform, user-friendly, AI-native, all-in-one Vibe Writing tool designed specifically for novel writing."
+  "description": "A cross-platform, user-friendly, AI-native, all-in-one Vibe Writing tool designed specifically for novel writing.",
+  "version": 2
 }

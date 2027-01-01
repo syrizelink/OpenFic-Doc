@@ -1,0 +1,194 @@
+---
+title: "插件清单"
+---
+
+每个 OpenFic 插件包都必须在根目录包含 `plugin.json`，用来声明插件的基本信息、入口文件、公开资源、视图、配置项和所需权限。
+
+## 插件包规范
+
+无论通过本地 ZIP 上传还是从公开 GitHub 仓库安装，插件包都需要满足以下限制：
+
+| 项目 | 限制与规则 |
+| :--- | :--- |
+| 清单位置 | `plugin.json` 必须位于根目录。从 GitHub 归档安装时会自动剥离最外层仓库目录。 |
+| 目录结构 | 不要求固定的 `backend/` 或 `frontend/` 目录，所有路径均相对于 `plugin.json`。 |
+| 路径格式 | 使用相对 POSIX 路径，禁止绝对路径、`..`、反斜杠 `\`、冒号 `:` 和空字节 `\0`。 |
+| 压缩包大小 | `1 B` 至 `20 MiB`。 |
+| 解压后大小 | 不超过 `40 MiB`。 |
+| 条目数量 | 打包时最多 `512` 个文件；解压校验时最多 `512` 个归档条目（含目录条目）。 |
+| 归档条目 | 禁止符号链接、加密条目和忽略大小写后的重名条目。 |
+| 打包忽略项 | 由 `openfic plugin pack` 自动跳过，见 [打包约束](/plugin-sdk/reference/cli#打包约束)。 |
+| 图标文件 | 支持 `.png`、`.jpg`、`.jpeg`、`.webp`、`.svg`，单个不超过 `256 KiB`，SVG 校验规则见 [图标规范](/plugin-sdk/getting-started/project-structure#图标规范)。 |
+
+开发期离线 UI fixture 和打包过滤规则通过根目录可选的 `plugin.dev.json` 配置，字段说明见 [项目结构](/plugin-sdk/getting-started/project-structure#开发配置-plugin-dev-json)。
+
+## 顶层字段
+
+`plugin.json` 不允许出现未定义的字段。
+
+| 字段 | 类型 | 必填 | 规则 / 默认值 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `string` | 是 | `^[a-z][a-z0-9-]{0,63}$` | 插件唯一标识，安装后的目录名必须与其一致。 |
+| `name` | `string` | 是 | 长度 `1–80` | 展示名称。 |
+| `version` | `string` | 是 | `^\d+\.\d+\.\d+$` | 三段式版本号，更新时必须大于已安装版本。 |
+| `api_version` | `1` | 是 | 固定为 `1` | 清单版本。 |
+| `format` | `"openfic"` | 否 | 默认 `"openfic"` | 包格式标识。 |
+| `description` | `string` | 否 | 最长 `1000`，默认 `""` | 插件简介。 |
+| `author` | `string` | 否 | 最长 `100`，默认 `""` | 作者名称。 |
+| `detail` | `string \| null` | 否 | 包内已存在的 `.md` 文件 | 详情说明文档，不能设为空字符串。省略时按大小写不敏感匹配根目录 `README.md`。 |
+| `homepage` | `string \| null` | 否 | 最长 `2048` | 主页或仓库地址。 |
+| `icon` | `string \| null` | 否 | 最长 `1024` | 相对路径图标。 |
+| `entry` | `string \| null` | 否 | 以 `.py` 结尾的相对路径 | 后端 Python 入口，须导出 `register(host)`。 |
+| `resources` | `string[]` | 否 | 最多 `50` 项，默认 `[]` | 公开文件或目录列表。忽略大小写检测到重复根路径时会拒绝校验。 |
+| `capabilities` | `string[]` | 否 | 默认 `[]` | 插件申请的权限列表。 |
+| `network_hosts` | `string[]` | 否 | 最多 `50` 项，默认 `[]` | 允许发起 HTTP 或 OAuth 请求的主机名列表。 |
+| `views` | `View[]` | 否 | 最多 `60` 项，默认 `[]` | 注册到界面插槽的视图或按钮。 |
+| `settings` | `Setting[]` | 否 | 最多 `100` 项，默认 `[]` | 用户可修改的配置项。 |
+
+<Warning>
+  `resources` 列出的路径不能包含或暴露 `entry` 入口文件、`plugin.json` 和 `plugin.dev.json`。Iframe 视图的 `entry`、`assets.read` 读取的文件、状态栏 `asset` 图标以及 `host.register_tool(..., icon=...)` 引用的图片图标，都必须位于 `resources` 声明的路径内。
+</Warning>
+
+## 视图与插槽
+
+每个视图对象必须包含插件内唯一的 `id`（正则 `^[a-z][a-z0-9-]{0,63}$`）和 `title`（长度 `1–80`）。其余常用字段：
+
+- `slot`：挂载位置，默认 `"sidebar.extensions"`。
+- `renderer`：`"iframe"` 或 `"declarative"`，默认 `"iframe"`。
+- `height`：嵌入视图初始高度，范围 `80–1600`，默认 `320`。
+- `placement`：仅 `editor.toolbar` 支持，可选 `"left-end"`、`"right-start"` 或 `"right-end"`，默认 `"right-end"`。
+- `showCloseButton`：仅 `app.overlay` 且 `presentation` 为 `"dialog"` 或 `"popover"` 时支持，默认显示，设为 `false` 时隐藏。
+- `render`、`action`、`status`：绑定插件注册的命令名，不能以 `sdk.` 开头。清单格式允许 `[a-zA-Z]`，但 `host.register_command` 严格要求小写 `^[a-z][a-z0-9_.-]{0,79}$`，请统一使用小写命令名。
+
+| 插槽 | 渲染模式 | `presentation` | `icon` | 入口与命令 | 所需权限 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `sidebar.extensions` | `iframe` / `declarative` | 不支持 | 包内图片路径 | Iframe 需 `.html` 格式的 `entry`；声明式需 `render`，可选 `action` | 声明式需 `ui` |
+| `settings` | `iframe` / `declarative` | 不支持 | 必填，Lucide 名或图片路径 | 同上；`title` 不能为空白 | 声明式需 `ui` |
+| `app.overlay` | `iframe` / `declarative` | `dialog`、`popover` 或省略 | 可选 Lucide 名 | 同上 | `ui`、`ui.overlay` |
+| `editor.toolbar` | 仅 `declarative` | 必填 `"action"` | 可选 Lucide 名 | 必填 `action`，禁止 `entry` 和 `render` | `ui` |
+| `statusbar` | 仅后端状态命令 | 必填 `"none"` 或 `"action"` | 禁止，须由 `status` 返回 | 必填 `status`，禁止 `entry` 和 `render`；`action` 时须填 `action` | `ui` |
+| `editor.statusbar` | 仅后端状态命令 | 必填 `"none"` 或 `"action"` | 禁止，须由 `status` 返回 | 必填 `status`，禁止 `entry` 和 `render`；`action` 时须填 `action` | `ui` |
+| `menu.selection` | 仅 `declarative` | 必填 `"action"` | 可选 Lucide 名 | 必填 `action`、`selectionTriggers`、`selectionSources` | `ui`、`selection.read` |
+| `menu.chapter`、`menu.volume`、`menu.note`、`menu.note-category`、`menu.character`、`menu.world-info-entry` | 仅 `declarative` | 必填 `"action"` | 可选 Lucide 名 | 必填 `action`，禁止 `entry` 和 `render` | `ui` |
+
+<Info>
+  `statusbar` 与 `editor.statusbar` 不会挂载 Iframe；`presentation: "none"` 时仅因 `renderer` 默认值允许省略该字段。`selectionTriggers` 与 `selectionSources` 的取值说明见 [界面插槽](/plugin-sdk/ui/slots-and-overlays#选区菜单)。
+</Info>
+
+## 配置项
+
+OpenFic 会根据 `settings` 在 **设置 → 插件** 中生成表单，并在保存和启动时校验数值与类型。
+
+| 字段 | 类型 | 必填 | 校验规则 | 说明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `key` | `string` | 是 | `^[a-z][a-zA-Z0-9_]{0,63}$` | 插件内唯一的键名，通过 `context.settings[key]` 读取。 |
+| `label` | `string` | 是 | 长度 `1–80` | 表单项名称。 |
+| `type` | `enum` | 是 | 见下表 | 配置值类型。 |
+| `default` | `any` | 是 | 须符合对应类型和边界 | 默认值。 |
+| `options` | `{ value, label }[]` | `select` 必填 | `value` 不可重复，单项长度 `1–256` | 下拉选项列表。 |
+| `minimum` / `maximum` | `integer \| null` | 否 | 用于 `integer` 和 `number` | 数值上下界。 |
+| `secret` | `boolean` | 否 | 默认 `false` | 启用后使用 Fernet 加密存储并脱敏。 |
+| `required` | `boolean` | 否 | 默认 `false` | 非 `select` 类型保存时不能为空或纯空白。 |
+| `description` | `string` | 否 | 默认 `""` | 表单项下方的说明文本。 |
+
+支持的 6 种配置类型：
+
+| `type` | 类型校验 | 附加限制 |
+| :--- | :--- | :--- |
+| `string` | `str` | 最长 `256,000` 字符 |
+| `boolean` | `bool` | — |
+| `integer` | `int`，不接受布尔值 | 受 `minimum` / `maximum` 限制 |
+| `number` | `int` 或 `float` | 必须为有限数，受 `minimum` / `maximum` 限制 |
+| `json` | 可 JSON 序列化的值 | 拒绝 `NaN`，UTF-8 编码后不超过 `256,000` 字节 |
+| `select` | `str` | 必须等于 `options` 中某个 `value` |
+
+<Tip>
+  将 `secret` 设为 `true` 后，管理接口不会把明文返回前端，而是通过 `configured_secrets` 标记是否已配置。保存设置时，如果该字段提交空字符串 `""`，会保留已有的加密值。
+</Tip>
+
+配置示例：
+
+```json
+"settings": [
+  {
+    "key": "sync_mode",
+    "label": "同步模式",
+    "type": "select",
+    "default": "manual",
+    "options": [
+      { "value": "manual", "label": "手动同步" },
+      { "value": "auto", "label": "自动同步" }
+    ],
+    "description": "控制插件何时同步外部内容。"
+  },
+  {
+    "key": "api_token",
+    "label": "访问令牌",
+    "type": "string",
+    "default": "",
+    "secret": true,
+    "required": true,
+    "description": "以加密形式保存在本地，不会回显到界面。"
+  }
+]
+```
+
+## 权限模型
+
+未在 `capabilities` 中声明的能力在调用时会抛出 `PermissionError`。权限分为业务资源权限和平台与 Agent 权限两类。
+
+### 业务资源权限
+
+以下 26 类资源均成对提供 `.read` 和 `.write` 权限。通过 `BusinessAPI` 网关请求时，`GET` 需要 `.read`，`POST`、`PATCH`、`PUT` 和 `DELETE` 需要 `.write`。
+
+| 分类 | 资源前缀 |
+| :--- | :--- |
+| 写作内容 | `projects`、`volumes`、`chapters`、`notes`、`revisions`、`summaries` |
+| 设定与记忆 | `characters`、`relationships`、`worldbooks`、`memories` |
+| Agent 与模型 | `agents`、`skills`、`rules`、`prompts`、`sessions`、`tasks`、`models`、`providers`、`retrieval` |
+| 系统与工具 | `settings`、`exports`、`imports`、`background`、`dashboard`、`audit`、`tunnels` |
+
+### 平台与 Agent 权限
+
+| 权限 | 说明 | 对应 API 或场景 |
+| :--- | :--- | :--- |
+| `project.entities.read` | 读取项目下的章节、分卷、角色、笔记和世界书摘要 | `context.data.project_entities()` |
+| `credentials.read` | 读取非 OAuth 模型提供商的解密 API Key，仅限后端调用 | `context.providers.get_credential()` |
+| `storage` | 读写插件作用域的 JSON 键值存储，总量上限 `8 MiB` | `context.storage` / `OpenFic.storage` |
+| `secrets` | 读写插件作用域的加密存储。前端仅允许写入、删除和列举键名 | `context.secrets` / `OpenFic.secrets` |
+| `files` | 读写插件专属文件目录，单文件上限 `4 MiB`，总配额 `40 MiB` | `context.files` / `OpenFic.files` |
+| `network` | 在主机白名单范围内发起 HTTP 请求或 OAuth 2.0 PKCE 授权 | `context.http` / `context.oauth` |
+| `events` | 发布自定义事件并接收宿主非编辑器事件 | `context.emit()` / `OpenFic.events` |
+| `timers` | 注册后台定时任务，间隔为 `5s` 至 `86400s` | `host.register_interval()` |
+| `ui` | 渲染声明式视图、状态栏、工具栏和对象菜单，读取公开资源及调用通用界面接口 | `ui.*`、`tabs.*`、`assets.read` |
+| `ui.overlay` | 声明 `app.overlay` 或打开、关闭、调整浮层（调用 `ui.openOverlay`、`ui.closeOverlay`、`ui.setOverlayBounds` 需同时声明 `ui`） | `ui.openOverlay` / `ui.closeOverlay` |
+| `editor.read` | 读取当前章节或笔记内容并监听编辑器事件 | `editor.read`、`editor.change` |
+| `editor.write` | 插入文本、替换选区、改写内容、聚焦、设置选区、保存、撤销与重做 | `editor.insert` / `setContent` / `focus` / `setSelection` |
+| `selection.read` | 注册 `menu.selection`、读取选区并引用至 Agent 对话（`assistant.quote` 需同时声明 `ui`） | `selection.read`、`assistant.quote` |
+| `agent.tools` | 注册自定义 Agent 工具，参数使用 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/schema) | `host.register_tool()` |
+| `agent.hooks` | 注册和预览生命周期钩子 | `host.register_hook()` / `hooks.preview` |
+| `agent.graph` | 注册和切换项目使用的自定义工作流图（`workflow.select` 另需 `projects.read`） | `host.register_graph()` / `workflow.select` |
+| `agent.models` | 实例化并调用已配置的大语言模型 | `context.models` / `OpenFic.models` |
+| `agent.invoke` | 列出与调用内置非插件工具，或控制 Agent 会话（`start` / `send` / `cancel` 另需 `sessions.write`） | `context.agent` / `OpenFic.agent` |
+
+### 网络白名单
+
+声明 `network` 权限后，必须在 `network_hosts` 中列出要访问的主机名：
+
+- 仅填写纯主机名，不包含 `https://`、路径 `/` 或端口 `:`，例如 `"api.example.com"`。因此 IPv6 字面量如 `::1` 无法通过清单校验。
+- 必须使用 HTTPS，仅 `127.0.0.1` 和 `localhost` 可在本地开发时使用 HTTP。
+- URL 不能包含内嵌用户名或密码。请求超时、重定向与 OAuth 限制见 [网络与 OAuth](/plugin-sdk/data-and-services/http-and-oauth)。
+
+## 常见错误排查
+
+| 报错信息 | 原因 | 处理方式 |
+| :--- | :--- | :--- |
+| `Unknown capabilities: ...` | 权限名拼写错误或不存在 | 对照本文权限表修改 `capabilities`。 |
+| `Declarative views require ui capability` | 声明了声明式视图、状态栏或浮层，但缺少 `ui` | 在 `capabilities` 中添加 `"ui"`。 |
+| `Application overlays require ui.overlay capability` | 声明了 `app.overlay` 视图但缺少 `ui.overlay` | 同时声明 `"ui"` 和 `"ui.overlay"`。 |
+| `Selection menus require selection.read capability` | 声明了 `menu.selection` 但缺少 `selection.read` | 在 `capabilities` 中添加 `"selection.read"`。 |
+| `Public resources cannot expose the plugin entry or manifests` | `resources` 包含了根目录、`entry` 或清单文件 | 将前端静态文件放进单独子目录，并在 `resources` 中只声明该子目录。 |
+| `Network hosts must be hostnames without scheme or port` | `network_hosts` 中包含协议头、路径或端口 | 只保留主机名本身。 |
+| `Network host not declared: <host>` | 请求主机不在白名单内 | 将主机名加入 `network_hosts` 后重载或更新插件。 |
+| `Plugin directory identity mismatch` | 目录名与清单 `id` 不一致 | 让两者保持一致。 |
+| `Update version must be newer than installed version` | 更新包版本号不高于当前已安装版本 | 递增 `version` 后重新打包上传。 |

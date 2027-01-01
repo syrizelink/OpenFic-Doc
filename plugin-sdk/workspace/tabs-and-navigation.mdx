@@ -1,0 +1,93 @@
+---
+title: "标签页管理"
+---
+
+声明 `ui` 权限后，插件可以通过 `tabs.*` 接口读取和管理工作区中的主编辑区标签页与右侧边栏标签页，也可以通过 `ui.navigate`、`ui.openExternal` 和 `ui.context` 完成页面跳转与当前上下文查询。
+
+## 两个标签区
+
+OpenFic 将标签页划分为 `editor` 和 `sidebar` 两个区域，不同页面暴露的 `supportedKinds` 有所差异：
+
+| 区域 | 所在页面 | 支持的 `kind` | 锁页签 `setLocked` | 额外字段 |
+| :--- | :--- | :--- | :--- | :--- |
+| `editor` | 写作工作区（桌面端非章节只读模式） | `chapter`、`note` | 支持 | `locked` |
+| `editor` | 角色页面 | `character` | 支持 | `locked` |
+| `editor` | 世界书页面 | `world_info_entry` | 支持 | `locked` |
+| `sidebar` | 桌面端右侧边栏 | `agent`、`chapter`、`note`、`character`、`world_info_entry` | 不支持 | `isOpen`、`taskId`、`running` |
+
+写作工作区的 `editor` 标签宿主在移动端和章节只读模式下不可用。当 `sidebar` 执行 `open` 或 `activate` 且 `activate !== false` 时，宿主会自动展开右侧边栏。
+
+## tabs.* 方法参考
+
+| 方法 | 参数 | 返回值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `tabs.list` | `area?` | `TabsSnapshot` 或 `TabAreaState` | 不传 `area` 时返回两个区域的完整快照（不可用时 `available: false`）；传入不可用 `area` 时会抛出错误。 |
+| `tabs.open` | `area`, `kind`, `entityId?`, `title?`, `activate?` | `TabInfo` | 打开或复用页签。`kind === "agent"` 时**禁止**传 `entityId` 且每次都会新建页签；其他类型必填 `entityId`。`title` 最长 `200` 字符。 |
+| `tabs.activate` | `area`, `tabId` | `TabInfo` | 激活已存在的页签。 |
+| `tabs.close` | `area`, `tabId` | `{ closedIds, activeTabId }` | 关闭指定页签。 |
+| `tabs.closeOthers` | `area`, `tabId` | `{ closedIds, activeTabId }` | 关闭同区域内的其他可关闭页签。 |
+| `tabs.closeAll` | `area` | `{ closedIds, activeTabId }` | 关闭区域内所有可关闭页签。 |
+| `tabs.reorder` | `area`, `activeId`, `overId` | `TabInfo[]` | 将 `activeId` 页签移动到 `overId` 所在位置。 |
+| `tabs.setLocked` | `area`, `tabId`, `locked` | `TabInfo` | 锁定或解锁 `editor` 区域页签。 |
+
+### 保护与校验规则
+
+- **项目与宿主一致性**：宿主在动作发起时会记录当前的项目 ID 与标签宿主实例。如果执行期间用户切换了项目、离开工作区，或在同一项目内切换了页面，调用会抛出 `Tab host project changed since this action started` 或 `Tab host changed since this action started`。
+- **实体归属校验**：打开 `chapter`、`note`、`character` 或 `world_info_entry` 时，宿主会校验实体确实存在于当前项目中，否则报错。
+- **锁定页签保护**：在 `editor` 区域，直接 `close` 已锁定页签会报错；`closeOthers` 和 `closeAll` 会跳过已锁定页签，仅返回实际关闭的 ID 列表。若标签页达到数量上限且全部已锁定，打开新页签会报错。
+- **运行中会话保护**：在 `sidebar` 区域，正在运行或状态仍在加载中的 `agent` 页签不能被关闭。
+
+## 导航与页面上下文
+
+| 方法 | 说明与限制 |
+| :--- | :--- |
+| `ui.navigate(path)` | 跳转至主应用站内路径，必须以单个 `/` 开头，禁止 `//` 和反斜杠 `\`。 |
+| `ui.openExternal(url)` | 在新标签页打开外部链接，仅允许 `https://` 或 `http://localhost` / `http://127.0.0.1`（不支持 `http://[::1]`）。 |
+| `ui.context()` | 返回 `{ editor, pathname }`。仅当插件同时声明 `editor.read` 时才会填充 `editor` 快照，否则为 `null`。 |
+
+## 调用示例
+
+<Tabs>
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const snapshot = await OpenFic.tabs.list();
+    if (snapshot.areas.editor.available && snapshot.projectId) {
+      const tree = (await OpenFic.chapters.list(snapshot.projectId)) as {
+        volumes: { chapters: { id: string; title: string }[] }[];
+      };
+      const chapters = tree.volumes.flatMap((v) => v.chapters);
+      if (chapters.length > 0) {
+        const tab = await OpenFic.tabs.open({
+          area: "editor",
+          kind: "chapter",
+          entityId: chapters[0].id,
+          activate: true,
+        });
+        await OpenFic.tabs.setLocked("editor", tab.id, true);
+      }
+    }
+    ```
+  </Tab>
+
+  <Tab title="声明式 effects">
+    ```python main.py
+    async def open_in_sidebar(context, params):
+        character_id = params["value"]["id"]
+        return {
+            "effects": [
+                {
+                    "method": "tabs.open",
+                    "params": {
+                        "area": "sidebar",
+                        "kind": "character",
+                        "entityId": character_id,
+                        "activate": True,
+                    },
+                }
+            ]
+        }
+    ```
+  </Tab>
+</Tabs>

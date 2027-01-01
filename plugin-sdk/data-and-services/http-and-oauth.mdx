@@ -1,0 +1,127 @@
+---
+title: "网络与 OAuth"
+---
+
+插件默认不能访问外部网络。声明 `network` 权限并在 `plugin.json` 的 `network_hosts` 中列出目标主机名后，插件可以通过 `http.request` 发起受限请求，或结合 `secrets` 权限完成 OAuth 2.0 PKCE 授权。
+
+## 受限 HTTP 请求
+
+无论是后端 `context.http.request` 还是前端 `window.OpenFic.http.request`，都经由同一套主机白名单和传输限制：
+
+- `network_hosts` 只能填写纯主机名（如 `"api.example.com"`），不能包含协议、路径或端口（含 `:` 的 IPv6 字面量如 `::1` 无法通过清单校验）。
+- 远程主机**必须使用 HTTPS**；仅 `127.0.0.1` 和 `localhost` 可在本地开发时使用 HTTP。
+- 禁止在 URL 中嵌入用户名或密码。
+- 单次请求超时 `25s`，不自动跟随重定向（`follow_redirects=False`）。
+- 响应体以流式读取并限制最大 `8 MiB`。
+
+### 参数与返回值
+
+调用签名：`request(method, url, *, headers=None, json=None, body=None, form=None)`（后 4 个参数为 keyword-only）。
+
+返回对象字段如下：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `status` | `int` | HTTP 状态码。 |
+| `ok` | `bool` | 状态码位于 `2xx` 时为 `true`。 |
+| `headers` | `dict` | 响应头字典。 |
+| `text` | `str` | 按 UTF-8 解码的响应文本（非法字节使用替换字符）。 |
+| `json` | `any \| None` | 响应可解析为 JSON 时返回解析结果，否则为 `None`。 |
+| `base64` | `str` | 原始响应字节的 Base64 编码，适合处理二进制响应。 |
+
+<Tabs>
+  <Tab title="Python 后端">
+    ```python main.py
+    async def fetch_dict(context, params):
+        word = params["word"]
+        res = await context.http.request(
+            "GET",
+            f"https://api.example.com/lookup?q={word}",
+            headers={"Accept": "application/json"},
+        )
+        if not res["ok"]:
+            raise ValueError(f"Lookup failed: {res['status']}")
+        return res["json"]
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const res = await OpenFic.http.request("POST", "https://api.example.com/sync", {
+      headers: { "Content-Type": "application/json" },
+      json: { itemCount: 12 },
+    });
+    if (!res.ok) {
+      await OpenFic.ui.toast(`同步失败：${res.status}`);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## OAuth 2.0 PKCE 授权
+
+需要对接支持 OAuth 2.0 的外部服务时，使用 `context.oauth.start()` 发起带 `S256` PKCE 校验和一次性 `state` 的授权流程。
+
+<Frame>
+  ![OpenFic 插件 OAuth 2.0 PKCE 授权与令牌存储流程](/images/plugin-sdk/oauth-pkce-flow.png)
+</Frame>
+
+### 前置条件
+
+1. 清单同时声明 `network` 和 `secrets` 权限。
+2. `authorization_url` 与 `token_url` 的主机名都已列入 `network_hosts`。
+3. `oauth.start()` 必须从插件 UI 请求内发起（依赖宿主传入的 `runtime.backend_url` 构造回调地址）。
+4. 在第三方 OAuth 应用后台登记回调地址 `<backend_url>/plugin-oauth/callback`。
+
+### 发起授权与回调行为
+
+`context.oauth.start(...)` 支持以下关键字参数：
+
+| 参数 | 说明 |
+| :--- | :--- |
+| `authorization_url` | 授权页地址。 |
+| `token_url` | 令牌交换地址。 |
+| `client_id` | OAuth 客户端 ID。 |
+| `client_secret` | 可选，默认空字符串。 |
+| `scopes` | 权限范围列表，发送时会用空格拼接。 |
+| `extra` | 可选附加查询参数，**不能覆盖** `state`、`redirect_uri`、`client_id`、`code_challenge`、`code_challenge_method`、`response_type` 或 `scope`。 |
+
+流程约束与回调结果：
+
+- `state` 有效期 `600s`，单次消费后立即失效；全局最多同时挂起 `100` 个授权流程。
+- 返回 `{"url": "<authorization_url>?...", "redirect_uri": "<backend_url>/plugin-oauth/callback"}`。
+- 用户授权后，宿主 `/plugin-oauth/callback` 会以表单方式 `POST` 到 `token_url` 换取令牌，并校验插件在授权期间未被停用或重载。
+- 令牌交换成功后，宿主会附加 `obtained_at` 时间戳，将完整 JSON 存入 `context.secrets` 的 `"oauth.tokens"` 键中，并广播 [`oauth.connected`](/plugin-sdk/fundamentals/events-and-sync#前端订阅与发送) 与 `ui.invalidate` 事件。
+
+### 完整示例
+
+```python main.py
+async def action(context, params):
+    if params["id"] == "connect_oauth":
+        client_id = context.settings["oauth_client_id"]
+        flow = await context.oauth.start(
+            authorization_url="https://auth.example.com/oauth/authorize",
+            token_url="https://auth.example.com/oauth/token",
+            client_id=client_id,
+            scopes=["read", "write"],
+        )
+        return {
+            "effects": [
+                {"method": "ui.openExternal", "params": {"url": flow["url"]}},
+                {"method": "ui.toast", "params": {"text": "请在浏览器中完成授权"}},
+            ]
+        }
+
+
+async def call_remote(context, params):
+    tokens = await context.secrets.get("oauth.tokens")
+    if not tokens or not tokens.get("access_token"):
+        raise ValueError("尚未完成 OAuth 授权")
+    return await context.http.request(
+        "GET",
+        "https://api.example.com/me",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+    )
+```

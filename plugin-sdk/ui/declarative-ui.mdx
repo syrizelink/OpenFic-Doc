@@ -1,0 +1,150 @@
+---
+title: "声明式 UI"
+---
+
+声明式 UI 允许插件仅使用后端 Python 返回 JSON 文档树，由 OpenFic 前端使用内置的 [Radix Themes](https://www.radix-ui.com/themes/docs/overview/getting-started) 与项目组件渲染。视图、状态栏、工具栏、菜单和大多数对话框都可以采用这种模式，无需构建前端产物。
+
+## 渲染与交互协议
+
+所有声明式视图都需要声明 `ui` 权限，并在 `plugin.json` 中设置 `"renderer": "declarative"`。
+
+### 渲染请求与文档结构
+
+前端打开视图或触发刷新时，会向 `POST /api/v1/plugins/{plugin_id}/views/{view_id}/render` 发送请求体 `{ context, columns }`（该接口禁止多余字段）；后端路由会将路径中的 `viewId` 和清单里的 `slot` 注入传给 Python 命令的 `params`：
+
+| 参数字段 | 说明 |
+| :--- | :--- |
+| `viewId` | 由后端注入的当前视图 ID。 |
+| `slot` | 由后端注入的挂载插槽名称。 |
+| `columns` | 前端传入的容器可用列宽估算值，范围 `20` 至 `240`（默认 `100`）。 |
+| `context` | 运行上下文，含 `pluginId`、`projectId`、`language`、`theme`、`settings`、`capabilities`、`slot` 和 `sdkVersion`。 |
+
+渲染命令需返回 `UIDocument` 对象，单份文档上限 `1 MiB`、嵌套深度不超过 `32` 层、总节点数不超过 `4,096`：
+
+- **单树模式**（常用）：`{"tree": <UINode>, "css"?: "...", "state"?: {...}, "localActions"?: {...}}`。
+- **多表面模式**：`{"trees": [{"component": "View" | "AbovePrompt" | "Pane" | "Spinner", "requestId"?: "...", "tree": <UINode>}], "panes"?: [...], "commands"?: [...]}`，最多 `60` 个表面、`60` 个 `panes`、`100` 个 `commands`。`panes` 支持 `id`、`title`、`focus`、`closeOnEscape`；`commands`（`{ name }`）仅在非嵌入、非整页视图中渲染，且均可绑定 `local.*` 动作。
+
+### 动作请求
+
+用户点击按钮、输入文本或触发局部指令时，前端向 `POST /api/v1/plugins/{plugin_id}/views/{view_id}/action` 发送 `UIEventRequest`。单个视图维护串行动作队列，最多排队 `32` 个待处理动作：
+
+| 事件名 | 说明 |
+| :--- | :--- |
+| `press` | 点击按钮、菜单项、工具栏或状态栏触发。 |
+| `input` | 输入框内容变化。 |
+| `submit` | 表单提交或回车确认。 |
+| `select` | 下拉选择、分段选择器、`Slider`、`Tabs.Root`、`RadioGroup.Root`、`RadioCards.Root`、`CheckboxGroup.Root`、`CheckboxCards.Root` 及各类项目选择器切换。 |
+| `change` | 开关、复选框、滑块变更，以及 `effects` 的 `next` 续调。 |
+| `command` | 触发文档声明的命令面板动作。 |
+| `close` | 关闭浮层或面板。 |
+
+## 组件系统
+
+OpenFic 声明式 UI 内置 **122 个 Radix Themes 节点**和 **13 个项目组件**，外加 `Markdown`、`Input` 等常用别名。完整的组件列表、属性 schema、权限要求和 Lucide 图标名可通过运行中的接口实时查询：
+
+```bash
+curl http://127.0.0.1:8000/api/v1/plugins/catalogue
+```
+
+### 名称解析规则
+
+- 未加前缀的组件名**优先匹配项目组件**，例如 `Select` 解析为 `Project.LabeledSelect`，`Spinner` 解析为 `Project.Spinner`，`Tooltip` 解析为 `Project.InfoTooltip`。
+- 需要明确指定来源时，使用 `Radix.*` 或 `Project.*` 前缀，例如 `Radix.Select.Root`、`Project.ModelIdSelect`、`Project.ProjectSelectField`。
+- `Svg`、`Client` 和原生的外部任意 `Image` 标签不受支持；图片显示请使用受资源白名单约束的 `Image` / `Project.Image` 组件（传入 `asset` 相对路径，仅支持 `png`、`jpeg`、`webp`、`gif`、`avif`，不支持 `.svg`，上限 `3 MiB - 4 KiB`）。
+- 别名 `Markdown` 实际映射到 `Radix.Code` 并渲染在 `<pre><Code>` 中，并非富文本 Markdown 渲染器。
+- 部分项目组件需要额外权限：`Image` 需 `ui`，`FloatingPanel` 需 `ui.overlay`，`ModelIdSelect` 需 `models.read`，`ProjectSelectField` 与 `ProjectGridSelector` 需 `projects.read`。
+
+### 复合组件与属性约束
+
+- 以下 14 个 Radix 复合组件族的子部件必须嵌套在对应的 `*.Root` 节点内，否则校验会拒绝渲染：`Select`、`Tabs`、`Dialog`、`AlertDialog`、`Popover`、`HoverCard`、`DropdownMenu`、`ContextMenu`、`RadioGroup`、`RadioCards`、`CheckboxGroup`、`CheckboxCards`、`SegmentedControl` 和 `TextField`。
+- 启用 `asChild: true` 时，节点的 `children` 只能包含单个组件对象。
+- 支持以 `aria-` 和 `data-` 开头的 DOM 属性，但取值必须为标量或状态绑定。
+- 声明为响应式（`responsive`）的布局属性支持断点对象：`initial`、`xs`、`sm`、`md`、`lg` 和 `xl`。
+- 图标通过 `Icon` 或 `LucideIcon` 组件渲染，必填 `name`（如 `"Target"`、`"BookOpen"`），可选 `size`、`color`、`strokeWidth` 和 `absoluteStrokeWidth`。`Select.Item` 的 `value` 不能为空。
+- 声明了 `hotkey` / `autoFocus` 或 `css` 时，样式隔离与编译规则见 [声明式样式](/plugin-sdk/ui/scoped-css-and-devtools)。
+
+## 本地状态与局部动作
+
+对于切换标签、展开面板、计数器等无需往返后端的交互，可以在 `UIDocument` 中声明 `state` 和 `localActions`，各最多 `64` 项。状态键名须匹配 `^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$`，动作名须匹配 `^local\.[a-zA-Z0-9_.-]{1,80}$`。
+
+| 语法 | 说明 |
+| :--- | :--- |
+| `state.<name>` | 定义 `{ "initial": <JSON>, "persist"?: true }`。`persist: true` 时自动持久化到浏览器 `localStorage`，按插件与视图隔离。 |
+| `localActions["local.<name>"]` | 包含 `1` 至 `16` 个操作：`toggle` 要求 `initial` 为布尔值，`cycle` 要求 `initial` 为非负整数并按 `count`（`1..200`）取模递增，`set` 支持固定 `value` 或 `"fromEvent": true` 且须与 `initial` 类型兼容（上限 `65,536` 字符，嵌套深度 `< 16`，数组 `<= 200`，对象 `<= 128` 键）。 |
+| `{"$state": "<name>"}` | 将属性或文本绑定到状态值。事件属性不能使用状态绑定；文本绑定仅可见渲染 `string` 或 `number`。 |
+| `{"$state": "<name>", "$map": [...]}` | 根据非负整数状态索引映射数组中的值，上限 `200` 项。 |
+| `"when": {"state": "<name>", "equals"?: <scalar>}` | 在节点上按状态条件显示或隐藏。省略 `equals` 时严格判断是否等于布尔值 `true`（`"abc"`、`1` 等非布尔真值会隐藏节点）。 |
+| `{"action": "...", "value": ..., "changedOnly"?: true}` | 事件属性对象写法。`changedOnly: true` 仅在 `value` 直接为 `{"$state": "<name>"}` 绑定时有效，当前状态等于 `initial` 时跳过派发。 |
+
+```python main.py
+def render(context, params):
+    return {
+        "state": {
+            "expanded": {"initial": False, "persist": True},
+            "mode": {"initial": 0},
+        },
+        "localActions": {
+            "local.toggle_detail": [{"op": "toggle", "state": "expanded"}],
+            "local.next_mode": [{"op": "cycle", "state": "mode", "count": 2}],
+        },
+        "tree": {
+            "type": "Card",
+            "props": {"size": "2"},
+            "children": [
+                {
+                    "type": "Flex",
+                    "props": {"gap": "2", "align": "center"},
+                    "children": [
+                        {
+                            "type": "Button",
+                            "props": {"onPress": "local.toggle_detail"},
+                            "children": "展开说明",
+                        },
+                        {
+                            "type": "Button",
+                            "props": {"variant": "soft", "onPress": "local.next_mode"},
+                            "children": {
+                                "$state": "mode",
+                                "$map": ["按字数统计", "按章节统计"],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "type": "Text",
+                    "when": {"state": "expanded", "equals": True},
+                    "props": {"size": "2", "color": "gray"},
+                    "children": "统计结果会在章节保存后自动刷新。",
+                },
+            ],
+        },
+    }
+```
+
+## 动作副作用 Effects 与链式续调
+
+后端动作命令无法直接操作浏览器内的编辑器或标签页，需要通过返回 `UIActionResult` 委托前端执行受权限校验的 `effects`。
+
+- 单批最多 `16` 个 `effect`，宿主会在执行前校验整批格式。
+- 如果设置了 `next` 动作 ID，宿主按顺序执行完当前批次后，会把结果数组作为 `value`（`event: "change"`）回传给同一个 `action` 命令。
+- 单次用户交互最多连续执行 `4` 批（即最多 `3` 次 `next` 续调）。不需要某一步返回值时可设置 `"discardResult": true`。
+
+宿主共支持 **32 个** `effect` 方法，按能力分为 7 类：编辑器读写（`editor.*`，不含 `editor.setMode`）、选区与引用（`selection.read`、`assistant.quote`，其中 `assistant.quote` 需同时声明 `ui` 与 `selection.read`）、对话集成（`assistant.fill`）、界面与反馈（`ui.*`）、浮层控制（`ui.openOverlay`、`ui.closeOverlay`，需 `ui` + `ui.overlay`）以及标签页管理（`tabs.*`）。完整参数、返回值和权限表见 [UI Effects](/plugin-sdk/reference/ui-effects)。
+
+```python
+async def action(context, params):
+    if params["id"] == "copy_title":
+        return {
+            "effects": [{"method": "editor.read"}],
+            "next": "write_clipboard",
+        }
+    if params["id"] == "write_clipboard":
+        snapshot = (params.get("value") or [None])[0] or {}
+        title = snapshot.get("title") or "未命名"
+        return {
+            "effects": [
+                {"method": "ui.copy", "params": {"text": title}},
+                {"method": "ui.toast", "params": {"text": f"已复制标题：{title}"}},
+            ]
+        }
+```

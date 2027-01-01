@@ -1,0 +1,81 @@
+---
+title: "前端 SDK"
+---
+
+Iframe 视图运行时由宿主自动注入 `sdk.js` 并挂载 `window.OpenFic`（版本 `2.0.0`）。TypeScript 项目可本地安装 `@openfic/plugin-sdk`（同时提供默认导出、命名导出 `OpenFic` 与 `getSDK()`），或下载 `GET /api/v1/plugins/sdk.d.ts` 获取类型声明。入门示例见 [Iframe 视图](/plugin-sdk/ui/iframe-and-sdk)。
+
+## 核心与 RPC
+
+| 方法 / 属性 | 返回值 | 说明 |
+| :--- | :--- | :--- |
+| `OpenFic.version` | `"2.0.0"` | SDK 版本号。 |
+| `OpenFic.ready` | `Promise<Context>` | 握手完成后解析为初始化上下文。 |
+| `OpenFic.getContext()` | `Context \| undefined` | 同步获取当前上下文。 |
+| `OpenFic.call(method, params?)` | `Promise<T>` | 调用自定义后端命令、`sdk.*` 或 `host.*`。 |
+| `OpenFic.on(event, listener)` | `() => void` | 订阅事件（支持 `"*"` 通配），返回取消订阅函数。 |
+| `OpenFic.log(message, level?)` | `Promise<void>` | 写入插件日志（`"info" \| "warning" \| "error"`）。 |
+
+## 数据与资源
+
+| 方法 | 说明 |
+| :--- | :--- |
+| `OpenFic.api.request(method, path, options?)` | 调用 `BusinessAPI` 网关；`options` 含 `json`、`query`、`form`、`files`。 |
+| `OpenFic.api.catalogue()` | 获取权限、插槽、UI 组件目录和 OpenAPI 描述。 |
+| `OpenFic.data.projects()` | 列出项目 `{ id, title }[]`。 |
+| `OpenFic.data.entities(projectId)` | 读取项目核心实体汇总。 |
+| `OpenFic.resource(name)` | 构造指定资源的 `ResourceClient`（`list`、`get`、`create`、`update`、`delete`）。 |
+| `OpenFic.projects` / `chapters` / `volumes` / `notes` / `characters` | 预置的资源快捷客户端。 |
+| `OpenFic.storage` | `get(key, fallback?)`、`set(key, value)`、`delete(key)`、`keys(prefix?)`。 |
+| `OpenFic.secrets` | 仅含 `set`、`delete`、`keys`（禁止 `get`）。 |
+| `OpenFic.files` | `read(name)`、`write(name, text)`、`delete(name)`、`list(name?)`。 |
+| `OpenFic.assets.read(name)` | 读取公开资源，返回 `{ name, mime, base64 }`。 |
+
+## 网络、模型与事件
+
+| 方法 | 说明 |
+| :--- | :--- |
+| `OpenFic.http.request(method, url, options?)` | 发起白名单 HTTP 请求（`headers`、`json`、`body`、`form`），返回 `HTTPResponse`。 |
+| `OpenFic.models.complete(messages, modelId?, options?)` | 调用已配置模型（`temperature`、`max_tokens`、`top_p`）。 |
+| `OpenFic.workflow.select(projectId, provider)` | 为项目切换或清除当前插件的工作流，需 `agent.graph` + `projects.read`。 |
+| `OpenFic.hooks.preview(event, data)` | 预览运行指定钩子事件。 |
+| `OpenFic.events.on` / `emit(event, data?)` | 订阅事件或向宿主广播 `plugin.<id>.<event>`。 |
+| `OpenFic.agent.tools()` | 列出可用内置非插件工具，需 `agent.invoke`。 |
+| `OpenFic.agent.start(projectId, modelId, options?)` | 创建 Agent 会话，需 `agent.invoke` + `sessions.write`。 |
+| `OpenFic.agent.send(sessionId, message, options?)` | 向会话发送消息，需 `agent.invoke` + `sessions.write`。 |
+| `OpenFic.agent.cancel(sessionId)` | 取消运行中的会话，需 `agent.invoke` + `sessions.write`。 |
+
+以下接口未提供快捷包装，需通过 `OpenFic.call(...)` 调用：`sdk.oauth.start`、`sdk.workflow.providers`、`host.ui.tools`、`host.assistant.quote`、`host.editor.read`（需传入 `{ summary: true }` 时）以及 `host.editor.setMode`。
+
+## 编辑器、标签页与界面
+
+| 命名空间 | 方法 |
+| :--- | :--- |
+| `OpenFic.editor` | `read()`、`insert(text)`、`replaceSelection(text)`、`setContent(text)`、`setSelection(from, to)`、`focus()`、`save()`、`undo()`、`redo()` |
+| `OpenFic.selection` | `read()` |
+| `OpenFic.tabs` | `list(area?)`、`open(params)`、`activate(area, tabId)`、`close(area, tabId)`、`closeOthers(area, tabId)`、`closeAll(area)`、`reorder(area, activeId, overId)`、`setLocked(area, tabId, locked)` |
+| `OpenFic.assistant` | `fill(text)` |
+| `OpenFic.ui` | `toast(text)`、`confirm(text)`、`copy(text)`、`download(name, text, mime?)`、`navigate(path)`、`openExternal(url)`、`context()`、`invalidate(viewId?)`、`resize(height)`、`setOverlayBounds(bounds)`、`openOverlay(viewId, anchor?)`、`closeOverlay()`、`close()` |
+
+## 常用导出类型
+
+`@openfic/plugin-sdk` 导出的主要 TypeScript 类型：
+
+| 分类 | 类型名 |
+| :--- | :--- |
+| 清单与开发配置 | `PluginManifest`、`PluginDevelopmentConfig`、`PluginView`、`UIAction`、`MenuSlot` |
+| 声明式 UI | `UIDocument`、`UINode`、`UIElement`、`UIComponent`、`UIPropsFor<C>`、`UIComponentPropsMap`、`UIIconName`、`UIActionResult` |
+| 桥接与运行态 | `OpenFicSDK`、`Context`、`RequestOptions`、`Resource`、`Store`、`HTTPResponse`、`ChatMessage` |
+| 工作区与选区 | `EditorSnapshot`、`SelectionSnapshot`、`SelectionRange`、`SelectionPosition`、`TabArea`、`TabKind`、`TabInfo`、`TabAreaState`、`TabsSnapshot` |
+
+## 通信限制
+
+| 项目 | 值 |
+| :--- | :--- |
+| 协议标识 | `openfic.plugin.v1` |
+| 握手超时 | `15s` |
+| 单次调用超时 | `125s` |
+| 单视图最大在途请求数 | `8` |
+| `sdk.*` / `host.*` 参数上限 | `4 MiB` |
+| 自定义命令参数上限 | `64,000` 字节 / 字符 |
+| 后端命令返回 JSON 上限 | `4 MiB` |
+| 视图票据有效期 / 全局上限 | `900s` / `4,096` |
