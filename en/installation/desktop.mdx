@@ -1,0 +1,118 @@
+---
+title: "Use the desktop app"
+icon: "desktop"
+---
+
+<Note>
+  Download the package for your operating system and CPU architecture from [GitHub Releases](https://github.com/syrizelink/OpenFic/releases/latest).
+</Note>
+
+## Choose an installer
+
+| OS | Intel/AMD 64-bit | ARM 64-bit | Recommended format |
+| --- | --- | --- | --- |
+| Windows | `win-x86_64` | `win-aarch64` | `-setup.exe` installer or `.zip` portable archive |
+| macOS | `mac-x86_64` | `mac-aarch64` | `.dmg` installer or `.zip` |
+| Linux | `linux-x86_64` | `linux-aarch64` | `.AppImage` or `.tar.gz` |
+
+<Note>
+  macOS release builds are not code-signed yet. On first launch, macOS may show a security warning or block the app until you allow it in System Settings.
+</Note>
+
+If you are not sure which architecture your device uses:
+
+<Tabs>
+  <Tab title="Windows">
+    Press `Win + R` to open **Run**, type `msinfo32`, and press `Enter`.
+
+    In System Information, select **System Summary** on the left and check **System Type** on the right:
+
+    - x64-based → download `win-x86_64`
+    - ARM-based → download `win-aarch64`
+  </Tab>
+  <Tab title="macOS">
+    Open the Apple menu in the top-left corner and click **About This Mac**:
+
+    - Apple M-series chip → download `mac-aarch64`
+    - Intel processor → download `mac-x86_64`
+  </Tab>
+  <Tab title="Linux">
+    Run `uname -m` in a terminal:
+
+    - `x86_64` → download `linux-x86_64`
+    - `aarch64` or `arm64` → download `linux-aarch64`
+  </Tab>
+</Tabs>
+
+## Data and backups
+
+By default, the desktop app stores data in your OS user data directory (`userData`) rather than the app installation folder. For local instances, you can also pick a custom data directory.
+
+<table>
+  <colgroup>
+    <col width="100" />
+    <col width="489" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>OS</th>
+      <th>Default data directory</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Windows</td>
+      <td>Application data directory under `%APPDATA%`</td>
+    </tr>
+    <tr>
+      <td>macOS</td>
+      <td>`~/Library/Application Support/OpenFic`</td>
+    </tr>
+    <tr>
+      <td>Linux</td>
+      <td>Application data directory under `$XDG_CONFIG_HOME` (defaults to `~/.config`)</td>
+    </tr>
+  </tbody>
+</table>
+
+To check the current path, migrate data, or back up and restore, open **Instance (I)** → **Data management** in the top menu bar, or click the settings icon on your local instance card. **Data management** only works for local instances, not remote ones.
+
+<Warning>
+  On Windows, do not place the **data directory** inside the app installation directory or the runtime directory, and do not place the **runtime directory** inside the app installation directory. Otherwise, overwrite installs or upgrades can break existing instances and data.
+</Warning>
+
+## Updates
+
+### Automatic updates
+
+<Note>
+  Automatic updates are supported on Windows only.
+</Note>
+
+The desktop app checks for updates at launch. You can also check manually by clicking the **Check for updates** refresh icon in the top-right corner of the window.
+
+When a new version is found, the app does not download it automatically. To install it:
+
+1. Click **Download** in the update panel.
+2. When the download finishes, click **Restart and install**.
+3. The app exits, runs the installer wizard, and reopens OpenFic automatically when finished.
+
+For local instances, starting the instance checks the backend version against the desktop app and upgrades the local backend when needed.
+
+### Manual updates
+
+<Steps>
+  <Step title="Download the new version">
+    Download the installer matching your OS and architecture from [GitHub Releases](https://github.com/syrizelink/OpenFic/releases/latest).
+  </Step>
+  <Step title="Install over the old version">
+    Quit the running desktop app completely, then install or extract the new version to the same location.
+  </Step>
+  <Step title="Launch OpenFic">
+    Start the app and let the local instance update to match the new desktop version.
+  </Step>
+</Steps>
+
+<Tip>
+  Once installed, go to [Connect a model provider](/en/getting_started/provider) to configure your first model service.
+</Tip>

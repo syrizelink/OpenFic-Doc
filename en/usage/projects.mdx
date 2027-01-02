@@ -1,0 +1,61 @@
+---
+title: "Projects"
+---
+
+In OpenFic, a project is the top-level container for your work. Volumes, chapters, notes, characters, world books, project rules, and Agent sessions all belong to a specific project.
+
+## Creating and managing projects
+
+The top-left corner of the home page has two entry points: **New Project** and **Import**.
+
+- **New Project**: enter a title (up to `200` characters), an optional description, and a cropped cover image.
+- **Finding and sorting**: search by keyword, sort by **Last edited**, **Date created**, or **Name**, and switch between **Grid view** and **List view**.
+- **Quick switching**: the left main sidebar remembers your 3 most recently opened projects so you can return to their workspaces in one click.
+- **Deleting a project**: deleting a project also removes all of its chapters, notes, characters, world books, and conversation history. Back up anything you want to keep first.
+
+<Frame>
+  ![OpenFic projects home page](/images/screenshot/guide-projects-home.png)
+</Frame>
+
+## Importing existing manuscripts
+
+If you already have written chapters, click **Import** on the home page, then drag and drop or choose a `.txt`, `.md`, or `.zip` file (up to `50 MB` per file):
+
+<Frame>
+  ![Import project dialog supporting TXT, Markdown, and ZIP files](/images/screenshot/guide-import-dialog.png)
+</Frame>
+
+### Single-file import (TXT / Markdown)
+
+You can pick between two ways to split a single file:
+
+| Split mode | When to use | Behavior |
+| :--- | :--- | :--- |
+| **Auto split** | Your manuscript uses standard chapter headings (such as "Chapter 1" or "第一章 ……") | Detects chapter boundaries using built-in rules. If none match, imports the entire file as one chapter. |
+| **Manual split** | Your manuscript has no clear headings, or you want fixed-length chapters | Enter **Words per chapter** (`1–100,000`, default `800`). Splits while keeping paragraphs and sentences intact where possible. |
+
+Check the chapter count, total word count, and heading list in the preview. On the final step, fill in the project title, description, and optional cover image to start importing.
+
+### Archive import (ZIP)
+
+When you upload a `.zip` archive of chapter files, OpenFic maps the folder structure directly to volumes and chapters:
+
+- `.txt` and `.md` files in the root directory import into the default **Volume One**.
+- Subfolders become volumes, and each `.txt` or `.md` file inside becomes a chapter.
+
+## Importing and exporting notes
+
+Switch to the **Notes** panel on the left side of the workspace and click the **Import notes** icon in the toolbar to import a `.md` or `.zip` file (up to `50 MB` per file). Subfolders in a ZIP become note categories up to two levels deep, and non-Markdown files are ignored.
+
+To export notes, open the context menu (or `...` menu) on a note or category:
+
+- Single note: choose **Export note** to download a `.md` file.
+- Note category: choose **Export category** to download a `.zip` archive.
+
+## Exporting chapters
+
+To send your manuscript back out for formatting or backup, click the **Export chapters** icon in the top toolbar of the **Chapters** panel on the left:
+
+1. Select the whole project, a single volume, or individual chapters. On desktop, the selection tree and preview sit side by side. On narrow screens and mobile, switch between **Select chapters** and **Preview**.
+2. Click **Export TXT** to start a background export job. Your browser downloads the file automatically when it finishes, or you can click **Download again**.
+3. Click **Cancel export** at any time while the job is running.

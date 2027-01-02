@@ -1,0 +1,129 @@
+---
+title: "Scoped CSS"
+---
+
+When Radix Themes component props are not enough for layout or visual details, attach a `css` field to a [declarative UI](/en/plugin-sdk/ui/declarative-ui) `UIDocument`. The host compiles the stylesheet with PostCSS, flattens nested rules, and scopes every selector to that view and its portals so it cannot affect OpenFic or other plugins.
+
+## Compilation and scoping
+
+<Frame>
+  ![OpenFic declarative CSS compilation and scoping pipeline](/images/plugin-sdk/css-scoping-pipeline.png)
+</Frame>
+
+For each declarative view instance, the host generates a unique `<scope>` identifier and processes `UIDocument.css` in five steps:
+
+1. **AST sanitization**: Parses the CSS and strips comments, unsupported at-rules, dangerous properties, and unsafe value functions.
+2. **Nesting flattening**: Uses `postcss-nesting` to flatten nested rules and nested media queries into standard selectors.
+3. **Selector scoping**: Maps `html`, `body`, `:root`, and `:scope` to `[data-plugin-style-root="<scope>"]`, and appends `:where([data-plugin-style-root="<scope>"], [data-plugin-style-root="<scope>"] *)` to each selector (placed before pseudo-elements).
+4. **Keyframe renaming**: Renames `@keyframes` to `<scope>-kf<n>-<name>` and updates matching references in `animation`, `animation-name`, CSS custom properties used by them, and inline `style` objects.
+5. **Portal coverage**: Mounts a dedicated `display: contents !important` portal container per declarative view with the same `data-plugin-style-root` attribute, so overlays like `Dialog`, `Popover`, `Select`, and `Tooltip` receive the same scoped styles.
+
+This pipeline runs entirely in PostCSS and does not rely on native browser `@scope` or CSSOM replacement APIs.
+
+## Allowed rules and quotas
+
+| Category | Allowed | Rejected or stripped |
+| :--- | :--- | :--- |
+| At-rules | `@media`, `@supports`, `@container`, `@keyframes` (and `-webkit-keyframes`) | `@import`, `@font-face`, `@property`, `@layer`, and all other at-rules |
+| Properties | Standard CSS properties and `--*` custom properties | `behavior`, `-moz-binding`, and invalid property names |
+| `url()` / `image-set()` | `http:` / `https:` URLs or `data:image/(png\|jpeg\|gif\|webp\|avif);base64,...` | Relative paths (such as `./x.png`), `data:image/svg+xml`, `javascript:`, `vbscript:`, `expression()`, unclosed functions, and other schemes |
+| Keyframe selectors | `from`, `to`, and percentages | Other selectors |
+
+Stylesheet size and complexity limits:
+
+| Item | Limit |
+| :--- | :--- |
+| `UIDocument.css` source size | `64 KiB` (UTF-8) |
+| Input AST nodes / nesting depth | `8192` / `32` |
+| AST nodes per selector | `4096` |
+| Flattened rules total | `2048` |
+| Compiled CSS output size | `512 KiB` |
+| Keys per node `props.style` | `128` |
+
+<Warning>
+  Backend validation rejects renders with HTTP `422` if `UIDocument.css` exceeds `64 KiB`, `props.style` has more than `128` keys, or `props.style` contains `behavior`, `-moz-binding`, or an invalid property name. On the frontend, `scopeCSS` drops the **entire** stylesheet and returns an empty string if input exceeds `64 KiB`, output exceeds `512 KiB` (UTF-16 code units), or PostCSS fails to parse. Other unsupported rules are stripped individually and surfaced in `styles.warnings` on non-full-page views.
+</Warning>
+
+## Inline styles and theme tokens
+
+Every declarative node accepts a `props.style` object with camelCase keys (such as `borderRadius`, `WebkitLineClamp`), standard kebab-case keys (such as `border-radius`), or `--*` custom properties. Note that backend validation rejects single-dash vendor-prefixed kebab-case keys like `-webkit-line-clamp`; use camelCase instead or put them in `UIDocument.css`. Inline styles go through `safeCSSValue` validation and keyframe renaming as well.
+
+Declarative views can reference Radix Themes semantic variables (such as `var(--gray-a4)`, `var(--accent-9)`, `var(--space-3)`, and `var(--radius-3)`) so contrast adjusts automatically between light and dark themes.
+
+```python main.py
+CSS = """
+.goal-card {
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-3);
+  transition: border-color 150ms ease;
+
+  &:hover {
+    border-color: var(--accent-8);
+  }
+}
+
+@keyframes pulse-bar {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+.goal-bar {
+  animation: pulse-bar 2.4s ease-in-out infinite;
+}
+"""
+
+
+def render(context, params):
+    return {
+        "css": CSS,
+        "tree": {
+            "type": "Card",
+            "props": {"className": "goal-card", "size": "2"},
+            "children": [
+                {
+                    "type": "Progress",
+                    "props": {"className": "goal-bar", "value": 64},
+                }
+            ],
+        },
+    }
+```
+
+## Offline checks with @openfic/plugin-devtools
+
+`packages/plugin-devtools` in the OpenFic repository exports the same PostCSS compiler as the host plus the `openfic-plugin-ui` CLI, with no React runtime dependency.
+
+```bash
+npm install --save-dev /path/to/OpenFic/packages/plugin-devtools
+```
+
+Check a standalone `.css` file or a UI fixture JSON containing a `css` field:
+
+<CodeGroup>
+  ```bash Check a CSS file
+  npx openfic-plugin-ui css ./panel.css
+  ```
+
+  ```bash Check a fixture document
+  npx openfic-plugin-ui css ./fixtures/panel.json
+  ```
+</CodeGroup>
+
+The CLI always outputs JSON. A `css.filtered` warning still exits with code `0`; only argument, JSON, or I/O errors return `1`:
+
+```json
+{
+  "diagnostics": [
+    {
+      "code": "css.filtered",
+      "message": "Only component styles, media/supports/container queries and keyframes are supported.",
+      "path": "./panel.css",
+      "level": "warning"
+    }
+  ]
+}
+```
+
+<Tip>
+  Assign top-level style strings with plain assignments named `CSS = "..."` or `STYLES = "..."` (annotated assignments like `CSS: str = ...` are not scanned). When [`openfic plugin check`](/en/plugin-sdk/reference/cli) finds `openfic-plugin-ui` (or runs inside the OpenFic source repository), it validates those constants alongside `css` fields in UI fixtures automatically.
+</Tip>

@@ -1,0 +1,77 @@
+---
+title: "Memory and context"
+---
+
+Long-form writing runs into two recurring problems: as chapters pile up, the Agent starts missing earlier facts and plot points; as a single chat grows long, token usage climbs and replies slow down. OpenFic controls context length and recall accuracy with three layers:
+
+<Frame>
+  ![Diagram of OpenFic's three-layer memory and context system](/images/guide/memory-layers.png)
+</Frame>
+
+| Mechanism | Purpose | Default state |
+| :--- | :--- | :--- |
+| **Summaries** | Generates chapter and range summaries to give the Agent an overview of the plot | Auto-generation enabled by default |
+| **Retrieval index** | Semantically retrieves past chapter excerpts to verify details and foreshadowing | Disabled by default (`Off`) |
+| **Context compaction and pruning** | Trims older turns and oversized tool outputs from long conversations | Auto-compaction enabled; auto-pruning disabled |
+
+## Summaries (chapter and range summaries)
+
+Configure automatic generation rules in **Settings** → **Summaries**. By default, the summary model follows the **Light Model** configured in [Models](/en/getting_started/model), falling back to **Default Model** if no light model is set. You can also assign a dedicated summary model and adjust its reasoning effort.
+
+<Frame>
+  ![Summary configuration panel in Settings](/images/screenshot/guide-summary-settings.png)
+</Frame>
+
+- **Toggles**: **Automatically generate chapter summaries** and **Automatically generate range summaries** are both enabled by default.
+- **Common parameters** (click **Save** at the bottom after changing):
+  - **Chapter word-count threshold** (default `500`; set `0` to never skip): minimum word count before a chapter gets summarized.
+  - **Summary batch size** (default `10`): chapters processed per batch job.
+  - **Chapters per range summary** (default `10`): how many chapters are grouped into one range summary.
+  - **Chapter summary target length** (default `200`) and **Range summary target length** (default `500`): target output lengths for reference.
+- **Prompt shortcuts**: click **Edit prompt** next to **Chapter summary prompt** or **Range summary prompt** to jump to [Prompt templates](/en/customization/prompt-templates) and customize them.
+- **Workspace summary panel**: click the **Summary** icon in the top toolbar of the **Chapters** panel in the workspace to inspect **Chapter Summaries**, **Range Summaries**, and **Generate Summaries**. Under **Generate Summaries**, click **Start Processing** / **Stop Processing** to run batch catch-up jobs or review skipped chapters.
+
+<Note>
+  When more than `20` chapters are queued for summaries, OpenFic pauses automatic triggers and asks you to run them manually in **Generate Summaries**. Also, saving a changed **Chapters per range summary** value opens a **Clear existing range summaries?** confirmation dialog; confirming **immediately deletes** existing range summaries across all projects.
+</Note>
+
+## Retrieval index
+
+Summaries cover the main plot. When you need to find the exact paragraph where an item first appeared or double-check a line of dialogue, turn on the retrieval index in **Settings** → **Index**:
+
+<Frame>
+  ![Retrieval index configuration panel in Settings](/images/screenshot/guide-index-settings.png)
+</Frame>
+
+1. **Enable scope**: defaults to **Off**. Switch to **All projects** or **Selected projects**.
+2. **Embedding model** and **Rerank model**: select them under **Global settings**. OpenFic bundles two local FastEmbed models (`bge-small-zh-v1.5` and `ms-marco-MiniLM-L-6-v2`). You can also add cloud models in **Settings** → **Models** and switch to them here.
+3. **Auto-index strategy**: defaults to **Manual**. Switch to **On change** or **Agent decides** if you want automatic updates. On the default setting, trigger indexing manually after editing chapters.
+4. **Chunk size** (default `800` chars) and **Chunk overlap** (default `100` chars): changes auto-save after a short debounce and mark existing indexes as needing a rebuild.
+
+**Starting and rebuilding indexes**: expand the target project under **Project index** at the bottom of **Settings** → **Index**, then click the refresh icon next to **Chapter content** (**Start indexing** / **Stop indexing**). The database icon in the chat input toolbar only shows index status on hover and is not clickable. When indexing is running or fails, a progress button appears in the bottom global status bar and links straight back to **Settings** → **Index**.
+
+<Warning>
+  Changing **Embedding model** (with a confirmation prompt) or changing chunking parameters marks existing indexes as needing a rebuild. Changing only **Rerank model** does not affect existing indexes.
+</Warning>
+
+## Context compaction and pruning
+
+Configure long-conversation trimming in **Settings** → **Context**:
+
+<Frame>
+  ![Context compaction and pruning panel in Settings](/images/screenshot/guide-context-settings.png)
+</Frame>
+
+- **Automatically compact context** (enabled by default): once context usage reaches **Automatic compaction threshold** (default `80%`), OpenFic calls **Compaction model** (defaults to **Session model**; can be switched to **Default Model**, **Light Model**, or a specific model with custom reasoning effort) to summarize earlier turns while keeping recent content (default retained tail token budget `20000`, window ratio `50%`, minimum compactable tokens `2000`). While the primary session is idle, you can also click **Compact Context** at the top-right of the session header to trigger it manually.
+- **Automatically prune old tool outputs** (disabled by default): clears oversized older tool results (default budget `100000`, overflow threshold `20000`) to cut repeated token usage during long runs.
+- **Merge system prompts** (disabled by default): merges consecutive system prompts into one message to improve compatibility with some model providers.
+
+Toggles and model selections save immediately. After changing any of the 6 numeric parameters, click **Save** at the bottom to apply them.
+
+## Recommended settings by project length
+
+| Project stage | Recommended setup |
+| :--- | :--- |
+| Getting started (`1–10` chapters) | Configure **Default Model** and **Light Model**; keep auto-summaries on and leave indexing off for now |
+| Mid-to-long serial (`10–50` chapters) | Keep summaries on and enable the retrieval index for the active project (built-in or cloud embedding model) |
+| Longer works | Pair stronger embedding and rerank models with automatic indexing and range summaries |

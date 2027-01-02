@@ -1,0 +1,142 @@
+---
+title: "Lifecycle and context"
+---
+
+`PluginHost` manages plugin discovery, atomic installation, enable/disable, reload, and scheduled intervals for an OpenFic instance. Every command, hook, or tool call receives a fresh `PluginContext` that enforces capability checks on every host access.
+
+## Lifecycle states
+
+<Frame>
+  ![OpenFic plugin lifecycle transitions](/images/plugin-sdk/plugin-lifecycle.png)
+</Frame>
+
+`GET /api/v1/plugins` reports one of three `status` values:
+
+| Status | Condition | Meaning |
+| :--- | :--- | :--- |
+| `disabled` | Not enabled and no error | Installed and tracked in `.registry.json`, backend module not loaded. |
+| `enabled` | Enabled and `registration` ready | Commands, tools, hooks, workflow graphs, and intervals are active. |
+| `error` | `error` field present | Startup, enable, or reload failed; the plugin does not handle commands or views. |
+
+### Host directory layout
+
+Plugin files and data live under the host plugin root (typically `<OPENFIC_DATA_DIR>/plugins`):
+
+| Path | Purpose |
+| :--- | :--- |
+| `<plugin_id>/` | Extracted plugin package contents. |
+| `.registry.json` | Enabled state, load order, and encrypted `secret` settings. |
+| `.backup-<plugin_id>/` | Backup of the previous version during an atomic update; restored automatically on startup if left behind by a crash. |
+| `.install-*/` | Staging directories for installs; incomplete leftovers are deleted on startup. |
+| `.data/<plugin_id>/storage.json` | Key-value storage, deleted on uninstall. |
+| `.data/<plugin_id>/secrets.json` | Fernet-encrypted secret storage, deleted on uninstall. |
+| `.data/<plugin_id>/files/` | Isolated plugin files (`40 MiB` quota), deleted on uninstall. |
+| `.logs/<plugin_id>.jsonl` | Append-only JSON Lines runtime log. |
+| `.secret-key` | Host-generated `0600` Fernet master key. |
+| `.workflows.json` | Tracks which custom workflow graph provider is active for each project. |
+
+### Activation and deactivation
+
+On startup or enable, the host runs these steps:
+
+1. If `entry` is set, dynamically imports it under a unique module name `_openfic_plugin_<id>_<uuid>`.
+2. Calls `register(host)` (sync or async, `15s` timeout), passing a new `Registration` instance.
+3. Validates declared capabilities: tools require `agent.tools`, hooks require `agent.hooks`, workflow graphs require `agent.graph`, intervals require `timers`, and listening to `editor.change` also requires `editor.read`.
+4. Verifies tool icon assets and confirms every command referenced by declarative views and status bars is registered.
+5. Creates background `asyncio.Task` objects for each `register_interval` handler and attaches cleanup callbacks.
+
+On disable, reload, or uninstall, the host cleans up in this order:
+
+1. Drops the plugin's OAuth authorization sessions and all Iframe view tickets.
+2. Runs callbacks registered with `host.on_dispose(callback)` (including interval cancellation) in **last-in, first-out** (LIFO) order, with a `5s` timeout each.
+3. Calls `deactivate()` (sync or async, `5s` timeout) if the entry module exports it.
+4. Removes the plugin module and its submodules from `sys.modules`.
+
+<Warning>
+  Uninstalling a plugin (`DELETE /api/v1/plugins/{plugin_id}`) deletes both the package directory and everything under `.data/<plugin_id>` (storage, secrets, and files). Updating and reloading keep that data.
+</Warning>
+
+## Registration
+
+The `host` object passed to `register(host)` exposes 6 registration methods:
+
+- **Commands**: `register_command(name, handler)` registers a lowercase command name with a sync or async handler.
+- **Agent tools**: `register_tool(...)` requires `agent.tools`. See [Custom tools](/en/plugin-sdk/agent/custom-tools).
+- **Hooks**: `register_hook(event, handler, *, priority=0)` requires `agent.hooks`. Listening to `editor.change` also requires `editor.read`. See [Events and sync](/en/plugin-sdk/fundamentals/events-and-sync#backend-hooks) and [Runtime hooks](/en/plugin-sdk/agent/runtime-hooks).
+- **Workflow graphs**: `register_graph(name, factory)` requires `agent.graph`. See [Custom workflows](/en/plugin-sdk/agent/custom-workflows).
+- **Intervals**: `register_interval(seconds, handler)` requires `timers`, with an interval between `5s` and `86400s`. Each tick runs with its own database session.
+- **Cleanup callbacks**: `on_dispose(callback)` runs in LIFO order on disable or reload.
+
+See [Python SDK](/en/plugin-sdk/reference/python-sdk#registration) for full signatures, regex rules, and arguments.
+
+```python main.py
+async def on_tick(context, _params):
+    count = await context.storage.get("ticks", 0)
+    await context.storage.set("ticks", count + 1)
+    context.log(f"tick #{count + 1}")
+
+
+def cleanup():
+    # Release in-memory state on disable or reload
+    pass
+
+
+async def register(host):
+    host.register_interval(300, on_tick)
+    host.on_dispose(cleanup)
+```
+
+## PluginContext
+
+For every command, hook, tool, or interval call, the host creates an immutable `PluginContext` dataclass carrying a settings snapshot, database facades, and isolated services:
+
+- **Identity and guards**: `plugin_id`, `settings`, `runtime`, `require()`, `log()`, and the generic dispatcher `call()`.
+- **Business data and resources**: `data`, `api`, `resource()`, `projects`, `chapters`, `notes`, and `providers`. See [Business API](/en/plugin-sdk/data-and-services/business-api).
+- **Storage and static assets**: `storage`, `secrets`, `files`, and `assets`. See [Storage and files](/en/plugin-sdk/data-and-services/storage-and-files).
+- **Network and OAuth**: `http` and `oauth`. See [HTTP and OAuth](/en/plugin-sdk/data-and-services/http-and-oauth).
+- **Models and sessions**: `models` and `agent`. `context.agent.tools()` is synchronous and lists built-in non-plugin tools (requires `agent.invoke`); `start`, `send`, and `cancel` also require `sessions.write`; `context_messages` requires only `agent.hooks`. See [Models and sessions](/en/plugin-sdk/agent/models-and-sessions).
+- **Events and UI refresh**: `emit()` and `invalidate_ui()`. See [Events and sync](/en/plugin-sdk/fundamentals/events-and-sync).
+
+See [Python SDK](/en/plugin-sdk/reference/python-sdk#plugincontext) for the complete attribute and method list.
+
+```python
+async def sync_summary(context, params):
+    project_id = params["projectId"]
+    entities = await context.data.project_entities(project_id)
+    chapter_count = len(entities["chapters"])
+
+    await context.storage.set(f"count:{project_id}", chapter_count)
+    context.emit("summary.updated", {"projectId": project_id, "chapters": chapter_count})
+    context.invalidate_ui()
+    return {"chapters": chapter_count}
+```
+
+<Tip>
+  Do not cache `context` or its database facades across calls. The SQLAlchemy session bound to `context.data` and `context.api` closes when the request finishes.
+</Tip>
+
+## Concurrency, timeouts, and size limits
+
+`PluginHost` uses a single global `asyncio.Lock` to serialize install, update, uninstall, enable/disable, reorder, reload, settings save, command calls, plugin tool execution, and interval callbacks to prevent module state races. The `dispatch()` and `observe()` hooks do not acquire this lock. Avoid long blocking operations inside commands or hooks.
+
+| Item | Limit |
+| :--- | :--- |
+| `register(host)` activation timeout | `15s` |
+| Single command / `sdk.*` call timeout | `120s` (`125s` on the Iframe bridge) |
+| Interval callback timeout | `60s` |
+| Middleware hook `dispatch` per-plugin timeout | `30s` |
+| Observer hook `observe` per-plugin timeout | `3s` |
+| Single `on_dispose` / `deactivate()` timeout | `5s` |
+| Iframe init timeout / max concurrent calls | `15s` / `8` |
+| Declarative view queued actions | Up to `32` |
+| OAuth flow TTL / concurrency limit | `600s` / `100` |
+| Standard RPC / view request params | `64,000` bytes / chars |
+| `sdk.*` params / command return JSON | `4 MiB` |
+| `UIDocument` / `UIDocument.css` | `1 MiB` / `64 KiB` (depth `32`, max `4,096` nodes) |
+| `model_messages` payload | `8 MiB` |
+| `storage` per key / total | `4 MiB` / `8 MiB` |
+| `files` per file / plugin quota | `4 MiB` / `40 MiB` |
+| `assets.read` transfer limit | `3 MiB - 4 KiB` |
+| `emit` event payload | `256,000` bytes |
+| Iframe view ticket TTL / max active tickets | `900s` / `4,096` |
+| `log()` single message length | `4,000` chars |

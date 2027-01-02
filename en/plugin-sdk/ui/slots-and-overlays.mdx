@@ -1,0 +1,211 @@
+---
+title: "UI slots"
+---
+
+OpenFic provides 13 UI slots spanning extension pages, settings, editor toolbars, status bars, selection and context menus, and app overlays. A single plugin can contribute to multiple slots at once.
+
+## Extensions and settings pages
+
+| Slot | Route / location | Icon requirement | Description |
+| :--- | :--- | :--- | :--- |
+| `sidebar.extensions` | `/extensions/{pluginId}/{viewId}?projectId=...` | Relative image path; falls back to root `icon` | Supports declarative and Iframe modes, launched from the left extensions sidebar. |
+| `settings` | Dedicated item inside **Settings** | Required: Lucide name or relative image path | Supports declarative and Iframe modes for complex management UIs (prefer manifest `settings` for simple fields). |
+
+## Editor toolbar
+
+`editor.toolbar` adds compact buttons to the top toolbar of chapter and note editors. It supports only `"renderer": "declarative"` and `"presentation": "action"`.
+
+- Set `placement` to `"left-end"`, `"right-start"`, or `"right-end"` (default).
+- Set `icon` to a Lucide icon name; `title` appears as the hover tooltip.
+- Buttons call `preventDefault()` on `onMouseDown`, so clicking them preserves the active editor selection.
+- When triggered, `params["context"]` contains `anchor` (button screen rect `{ x, y, width, height }`) plus `projectId`, `chapterId`/`noteId`, and `kind` so you can open a `popover` directly below the button.
+
+```json plugin.json
+{
+  "id": "quick-insert",
+  "title": "Quick Insert",
+  "slot": "editor.toolbar",
+  "renderer": "declarative",
+  "presentation": "action",
+  "placement": "right-end",
+  "icon": "Sparkles",
+  "action": "toolbar.open"
+}
+```
+
+## Status bars
+
+`statusbar` (app bottom bar) and `editor.statusbar` (editor bottom bar) both require a `status` command, forbid `entry` and manifest-level `icon`, and never mount an Iframe.
+
+| Mode | `presentation` | Requirements | Description |
+| :--- | :--- | :--- | :--- |
+| Display only | `"none"` | Requires `status`; forbids `entry`, `render`, `action`, and `showCloseButton` | `renderer` may be omitted only because of its default value. |
+| Clickable button | `"action"` | Requires `"renderer": "declarative"` and `action` | Receives button rect in `params["context"]["anchor"]` on click; can return `effects` or open a popover. |
+
+`status` receives `params["context"]` containing only `{ ...extraContext, language, theme }` and returns an object with an `items` array:
+
+```python
+async def status(context, params):
+    return {
+        "items": [
+            {"type": "icon", "name": "Target"},
+            {"type": "text", "text": "Target 2000 words"},
+            # Or use an image asset inside resources
+            # {"type": "asset", "path": "assets/badge.svg"},
+        ]
+    }
+```
+
+When using `{"type": "asset", "path": "..."}`, the file must live in `resources`, use `.png`, `.jpg`, `.jpeg`, `.webp`, or `.svg`, stay within `256 KiB`, and pass the raster and SVG sanitization checks in [Icon rules](/en/plugin-sdk/getting-started/project-structure#icon-rules); otherwise `/status-icon` returns `404`.
+
+Status bars refresh automatically with a `50ms` debounce on `ui.invalidate` or matching `data.changed` events, and refetch when language, theme, or context changes.
+
+## Selection and context menus
+
+All `menu.*` slots require `"renderer": "declarative"` and `"presentation": "action"`.
+
+### Selection menu
+
+`menu.selection` requires `selection.read` in `capabilities`, plus explicit triggers and sources:
+
+- `selectionTriggers`: `["selection", "contextmenu"]` (at least one).
+- `selectionSources`: `chapter`, `note`, `character`, `world-info`, `agent-message`, `agent-input` (at least one).
+
+When invoked, the backend receives the full [SelectionSnapshot](/en/plugin-sdk/workspace/editor-operations#selectionsnapshot-structure) in both `params["context"]["selection"]` and `params["value"]`, and the menu anchor rect in `params["context"]["anchor"]`. Note that `params["context"]` for `menu.selection` and the object menus below does not include `theme`.
+
+```json
+{
+  "id": "polish-selection",
+  "title": "Polish selected passage",
+  "slot": "menu.selection",
+  "renderer": "declarative",
+  "presentation": "action",
+  "icon": "WandSparkles",
+  "selectionTriggers": ["selection", "contextmenu"],
+  "selectionSources": ["chapter", "note"],
+  "action": "selection.polish"
+}
+```
+
+### Object context menus
+
+These 6 slots mount into list context menus:
+
+- `menu.chapter` (chapters)
+- `menu.volume` (volumes)
+- `menu.note` (notes)
+- `menu.note-category` (note categories)
+- `menu.character` (characters)
+- `menu.world-info-entry` (world book entries)
+
+When invoked, the host passes the following object in both `params["context"]["menuTarget"]` and `params["value"]`, plus the anchor rect in `params["context"]["anchor"]`:
+
+```json
+{
+  "kind": "menu.chapter",
+  "ids": ["chapter-id-1"],
+  "projectId": "project-id"
+}
+```
+
+`ids` is an array to support multi-select actions.
+
+## Overlays and background views
+
+Declaring an `app.overlay` view requires both `ui` and `ui.overlay`. Each plugin can have at most **one** active `dialog` or `popover` open at a time; opening another replaces the current one. Three forms are available depending on `presentation`:
+
+| Form | `presentation` | Size and placement | Description |
+| :--- | :--- | :--- | :--- |
+| Dialog | `"dialog"` | Max width `640px`, max height `calc(100dvh - 56px)` | Centered modal opened via `ui.openOverlay(viewId)`. |
+| Popover | `"popover"` | Width `380px`, auto-clamped to viewport | **Requires** an `anchor` rect when opened. Opens downward from toolbars, upward otherwise. |
+| Headless background view | Omitted | Fixed position, zero visible area by default | Supports both `iframe` and `declarative` (for example `Project.FloatingPanel`). `OpenFic.ui.setOverlayBounds({ x, y, width, height })` and `ui.viewportChanged` apply only to Iframe mode. |
+
+For `dialog` and `popover`, set `showCloseButton: false` to hide the default top-right close button (shown by default). Close an overlay by returning the `ui.close` effect or calling `OpenFic.ui.close()` / `ui.closeOverlay()`.
+
+## Example: toolbar button opening a popover
+
+This plugin reads `params["context"]["anchor"]` when its toolbar button is clicked, opens a `popover` overlay in the same plugin, inserts text, and closes the popover:
+
+```json plugin.json
+{
+  "id": "template-picker",
+  "name": "Snippet Templates",
+  "version": "0.1.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "ui.overlay", "editor.write"],
+  "views": [
+    {
+      "id": "open-btn",
+      "title": "Insert template",
+      "slot": "editor.toolbar",
+      "renderer": "declarative",
+      "presentation": "action",
+      "placement": "right-end",
+      "icon": "LayoutTemplate",
+      "action": "toolbar.open"
+    },
+    {
+      "id": "picker",
+      "title": "Choose template",
+      "slot": "app.overlay",
+      "renderer": "declarative",
+      "presentation": "popover",
+      "render": "picker.render",
+      "action": "picker.action"
+    }
+  ]
+}
+```
+
+```python main.py
+async def toolbar_open(context, params):
+    anchor = (params.get("context") or {}).get("anchor")
+    return {
+        "effects": [
+            {
+                "method": "ui.openOverlay",
+                "params": {"viewId": "picker", "anchor": anchor},
+            }
+        ]
+    }
+
+
+async def picker_render(context, params):
+    return {
+        "tree": {
+            "type": "Flex",
+            "props": {"direction": "column", "gap": "2"},
+            "children": [
+                {
+                    "type": "Button",
+                    "props": {"onPress": "insert_scene"},
+                    "children": "Insert scene break",
+                },
+                {
+                    "type": "Button",
+                    "props": {"variant": "soft", "onPress": "close"},
+                    "children": "Cancel",
+                },
+            ],
+        }
+    }
+
+
+async def picker_action(context, params):
+    if params["id"] == "insert_scene":
+        return {
+            "effects": [
+                {"method": "editor.insert", "params": {"text": "\n\n***\n\n"}},
+                {"method": "ui.close"},
+            ]
+        }
+    if params["id"] == "close":
+        return {"effects": [{"method": "ui.close"}]}
+
+
+def register(host):
+    host.register_command("toolbar.open", toolbar_open)
+    host.register_command("picker.render", picker_render)
+    host.register_command("picker.action", picker_action)
+```

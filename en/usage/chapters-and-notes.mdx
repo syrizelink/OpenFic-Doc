@@ -1,0 +1,41 @@
+---
+title: "Chapters and notes"
+---
+
+Inside a project workspace, the top of the left sidebar switches between **Chapters** and **Notes**. The Agent can read and edit both, though each has a different structure and role:
+
+| Content type | Structure | Typical use |
+| :--- | :--- | :--- |
+| **Chapters** | Volume → Chapter (two levels) | Story prose; included in summary generation, retrieval indexing, and word counts |
+| **Notes** | Category → Subcategory → Note (up to two category levels) | Outlines, foreshadowing lists, research excerpts, and scratch notes |
+
+## Managing volumes and chapters
+
+New projects start with a default volume (**Volume One**). If you do not need multiple volumes, keep all chapters inside it.
+
+- **Creating and renaming**: click **New Chapter** or **New Volume** in the toolbar. The volume menu includes **Rename**, **Edit description**, **New chapter in this volume**, **Move up** / **Move down**, and **Delete** (volumes cannot be duplicated). The chapter menu includes **Rename**, **Duplicate**, **Open in new tab**, **Move to Volume…**, and **Delete**.
+- **Moving and reordering**: click the toolbar icon to enter **Reorder mode**, drag chapters to reorder them **within the same volume**, then click **Save order**. To reorder volumes, use **Move up** / **Move down** in the volume menu. To move a chapter across volumes, use **Move to Volume…** in the context menu.
+- **Batch actions**: enter **Select multiple** (the context menu adds **Select to here**, plus options to select everything above or below) to move, delete, or export selected chapters together.
+
+<Note>
+  Deleting a non-empty volume **also deletes** every chapter inside it, and the action cannot be undone. Chapters cannot exist outside a volume, and you cannot delete the last remaining volume in a project.
+</Note>
+
+## Managing notes
+
+Switch to **Notes** on the left to organize outlines and references into categories. Categories support up to **two levels**, and you cannot move a category inside one of its own subcategories.
+
+<Frame>
+  ![Note categories, lock state, and Markdown note editor](/images/screenshot/guide-notes-editor.png)
+</Frame>
+
+### Locking and hiding
+
+Each note has two toggles in its context menu (or `...` menu):
+
+- **Lock** / **Unlock**: you can still edit a locked note, and the Agent can still **read** it, but the Agent cannot modify, move, or delete it. A yellow lock banner appears at the top of the editor.
+- **Hide** / **Show**: hiding does **not** remove the note from your sidebar. It stays visible with a closed-eye icon and remains editable. Instead, it hides the note **from the Agent**: Agent note tools and `@` mention search cannot access hidden notes.
+
+## Searching lists
+
+When your chapter or note list grows long, click the **Search** icon in the list toolbar and enter a keyword to search **body text**. Current backend search matches body content only, not titles. Click a result to jump to that item.

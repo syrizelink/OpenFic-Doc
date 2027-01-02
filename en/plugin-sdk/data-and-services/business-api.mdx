@@ -1,0 +1,116 @@
+---
+title: "Business data"
+---
+
+Plugins never receive a direct database ORM session. All reads and writes against projects, chapters, notes, characters, world books, and other business entities go through the read-only DTO facade `data` or the permission-checked `BusinessAPI` gateway.
+
+## Read-only quick facade
+
+`context.data` (`window.OpenFic.data` in Iframe views) exposes two lightweight read-only methods that return plain dictionaries:
+
+| Method | Required permission | Return value |
+| :--- | :--- | :--- |
+| `data.list_projects()` / `OpenFic.data.projects()` | `projects.read` | `[{ id, title }, ...]`, sorted by title and ID. |
+| `data.project_entities(project_id)` / `OpenFic.data.entities(projectId)` | `project.entities.read` | `{ project, chapters, volumes, characters, notes, world_entries }`. |
+
+## General BusinessAPI gateway
+
+For CRUD or specialized endpoints, call `context.api.request(...)` (`OpenFic.api.request(...)` on the frontend). The gateway forwards directly to internal FastAPI business routes, reusing all request validation and error handling:
+
+```python
+result = await context.api.request(
+    "GET",
+    f"/projects/{project_id}/chapters",
+    query={"limit": 50},
+)
+```
+
+### Request rules and return values
+
+- Supported methods: `GET`, `POST`, `PATCH`, `PUT`, and `DELETE`.
+- Paths must be canonical internal paths starting with a single `/`. `//`, `..`, `\`, `?`, `#`, and null bytes `\0` are rejected.
+- Optional arguments: `json`, `query`, `form`, and `files` (list of entries like `{"field": "file", "name": "cover.png", "mime": "image/png", "base64": "..."}`).
+- Permission mapping: `GET` checks `<resource>.read`; other methods check `<resource>.write`. Paths containing `relationships`, `summaries`, or `revisions` map to the matching granular permission.
+- Response format: JSON responses are parsed and returned directly. Empty responses return `None` / `null`. Non-JSON binary responses return `{ base64, mime, filename }`.
+- `agent_runtime` routes are mounted under the `/agent/...` prefix inside the gateway.
+
+### Collaboration locks
+
+When a plugin updates a collaboration-protected entity with `PATCH` and collaborative editing is enabled:
+
+- `chapters`, `notes`, and `world-info-entries`: matches `json["content"]` in the request body.
+- `characters`: matches `form["description"]` in the form payload.
+
+When those conditions hold:
+
+1. The gateway acquires the target entity's `document_lock`.
+2. It commits the change through the collaboration service and publishes real-time document updates.
+3. After any non-`GET` write commits, the host broadcasts a `data.changed` event (with `resource`, `path`, and `method`) to the frontend and invokes backend `data.changed` hooks. If a downstream hook raises an error, the committed write is not rolled back.
+
+See [Event system](/en/plugin-sdk/fundamentals/events-and-sync#collaborative-locks-and-workspace-cache-sync) for frontend cache invalidation and `data.changed` behavior on regular app requests.
+
+## Resource shortcut clients
+
+`ResourceClient` wraps standard CRUD routes so you do not have to build paths by hand. It exposes 5 methods:
+
+| Method | Mapped request |
+| :--- | :--- |
+| `list(project_id=None, **query)` | `GET /projects/{project_id}/{resource}` or `GET /{resource}` |
+| `get(entity_id)` | `GET /{resource}/{entity_id}` |
+| `create(values, project_id=None)` | `POST /projects/{project_id}/{resource}` or `POST /{resource}` (`projects` sends `form`; all others send `json`) |
+| `update(entity_id, values)` | `PATCH /{resource}/{entity_id}` |
+| `delete(entity_id)` | `DELETE /{resource}/{entity_id}` |
+
+Available shortcut properties:
+
+- Python `PluginContext`: `context.projects`, `context.chapters`, and `context.notes`. Access other resources via `context.resource(name)`.
+- Iframe `window.OpenFic`: `OpenFic.projects`, `OpenFic.chapters`, `OpenFic.volumes`, `OpenFic.notes`, and `OpenFic.characters`. Access other resources via `OpenFic.resource(name)`.
+
+## Discover the full endpoint catalogue
+
+Query the running catalogue endpoint to inspect the OpenAPI schema and permission mapping for all 26 resource route categories:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/plugins/catalogue
+```
+
+Iframe views can call `await window.OpenFic.api.catalogue()`, which returns `openapi` and `operations` (each item contains `path`, `methods`, `capability`, and `summary`).
+
+## Read model provider credentials
+
+If your plugin needs to call a third-party API using a provider key the user already configured in OpenFic, call `context.providers.get_credential(provider_id)` on the backend:
+
+- Requires the `credentials.read` permission. Backend Python only.
+- Returns the decrypted API key string, or `None` (`str | None`) if a non-OAuth provider has no key configured.
+- OAuth providers (such as OpenAI Codex) do not expose API keys; calling this method on them throws `OAuth providers do not expose API keys`.
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Python backend">
+    ```python main.py
+    async def append_note(context, params):
+        project_id = params["projectId"]
+        note = await context.notes.create(
+            {"title": "Outline memo", "content": "Expand the clues in Chapter 2."},
+            project_id=project_id,
+        )
+        # Call the gateway directly for non-CRUD routes
+        tree = await context.api.request("GET", f"/projects/{project_id}/chapters")
+        return {"noteId": note["id"], "chapterCount": tree.get("total_chapters", 0)}
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const ctx = await OpenFic.ready;
+    if (ctx.projectId) {
+      const characters = await OpenFic.characters.list(ctx.projectId);
+      const summary = await OpenFic.data.entities(ctx.projectId);
+      console.log(characters, summary);
+    }
+    ```
+  </Tab>
+</Tabs>

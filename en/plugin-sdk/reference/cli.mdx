@@ -1,0 +1,94 @@
+---
+title: "CLI commands"
+---
+
+OpenFic provides `openfic plugin` for offline plugin checks and packaging, and `@openfic/plugin-devtools` provides `openfic-plugin-ui` for standalone declarative CSS checks. See [CLI and debugging](/en/plugin-sdk/getting-started/cli-and-debugging) for debugging workflows and log inspection.
+
+## `openfic plugin`
+
+```bash
+openfic plugin check <source> [options]
+openfic plugin pack <source> --output <path> [options]
+```
+
+- `check` accepts a plugin source directory or a packaged ZIP file.
+- `pack` accepts a plugin source directory only. It runs checks first and writes a deterministic ZIP once they pass.
+
+### Options
+
+| Option | Commands | Description |
+| :--- | :--- | :--- |
+| `source` | `check` / `pack` | Plugin source directory (`check` also accepts a ZIP file). |
+| `--output <path>` | `pack` (required) | Output path for the ZIP file. |
+| `--ui <file>` | `check` / `pack` | Extra declarative UI JSON fixture file. Repeatable. |
+| `--run-checks` | `check` / `pack` | Source directories only: runs Ruff and `package.json` `lint` / `type-check` (or `typecheck`) scripts. |
+| `--strict` | `check` / `pack` | Treats `warning` diagnostics and `not-run` checks as failures. |
+| `--json` | `check` / `pack` | Outputs the report as JSON. |
+
+### Exit codes and report format
+
+- `0`: Passed (no `error`; with `--strict`, also no `warning` or `not-run`).
+- `1`: Check failed, invalid arguments, or packaging validation failed.
+
+```json
+{
+  "source": "/path/to/plugin",
+  "pluginId": "writing-tracker",
+  "diagnostics": [],
+  "checks": [],
+  "coverage": {
+    "staticNodes": 14,
+    "dynamicValues": 6,
+    "documents": 1,
+    "actionIdsChecked": 2,
+    "actionIdsUnverified": 0
+  },
+  "ok": true
+}
+```
+
+## `openfic-plugin-ui`
+
+```bash
+npx openfic-plugin-ui css [file.css|document.json]
+```
+
+The path argument is optional. When omitted, the command reads a `[[filename, stylesheet], ...]` JSON array from standard input. It always writes JSON and uses the same PostCSS compiler as the host to report rejected or filtered rules as `css.filtered` warnings. Warnings still exit with `0`; only argument, JSON, or I/O errors exit with `1`. See [Scoped CSS and devtools](/en/plugin-sdk/ui/scoped-css-and-devtools) for stylesheet rules.
+
+## Diagnostic codes
+
+| Code | Level | Description |
+| :--- | :--- | :--- |
+| `package.invalid` | error | Archive size, entry count, path rules, or `plugin.json` validation failed. |
+| `frontend.asset` | error | Local asset referenced by Iframe HTML is missing or not listed in `resources`. |
+| `python.syntax` | error | Python syntax error or non-UTF-8 encoding. |
+| `ui.command` | error / warning | View or status bar command is not statically registered (downgraded to warning when dynamic registration exists or no static `register_command` is found). |
+| `ui.component` | error | Unknown declarative component used. |
+| `ui.prop` / `ui.value` | error | Unknown component prop or literal value fails schema validation. |
+| `ui.capability` | error | Permission required by a component is not declared. |
+| `ui.asset` | error | `asset` used by `Image` / `Project.Image` is missing or not listed in `resources`. |
+| `ui.action.unverified` | warning | Event ID does not appear in statically recognized action branches. |
+| `ui.document` | error | UI fixture parsing or validation failed. |
+| `ui.dynamic` | warning | Plugin defines declarative views but supplies no UI fixture. |
+| `network.capability` | error | Code calls `context.http.request` without declaring `network`. |
+| `network.host` | error | Literal HTTP host is not listed in `network_hosts`. |
+| `dev.config` | error | `plugin.dev.json` is invalid or references missing views or files. |
+| `css.filtered` | warning | PostCSS compiler filtered or rejected a declarative CSS rule. |
+| `css.unavailable` / `css.not-run` | warning | `@openfic/plugin-devtools` could not be found or executed. |
+| `ruff.*` / `python.lint` | error | Ruff reported an issue or failed to load configuration. |
+| `python.lint.not-run` | warning | Ruff is not installed in the environment. |
+| `frontend.unconfigured` | warning | JS/TS files exist without a `package.json`. |
+| `frontend.config` | error | `scripts` in `package.json` is invalid. |
+| `frontend.lint` / `frontend.types` | error | Frontend `lint` or `type-check` script failed. |
+| `frontend.lint.unconfigured` / `frontend.types.unconfigured` | warning | Corresponding script is missing from `package.json`. |
+| `checks.not-run` | error | `--strict` is enabled and one or more checks did not run. |
+
+## Packaging limits
+
+| Item | Value |
+| :--- | :--- |
+| Max entry count | Up to `512` files when packing; up to `512` archive entries (including directories) during extraction validation |
+| Max extracted size | `40 MiB` |
+| ZIP archive size | `1 B` to `20 MiB` |
+| Archive timestamp | Fixed to `2026-01-01 00:00:00` |
+| Automatically ignored directories and suffixes | `.git`, `.venv`, `venv`, `node_modules`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `.openfic-dev`, `.pyc`, `.zip` |

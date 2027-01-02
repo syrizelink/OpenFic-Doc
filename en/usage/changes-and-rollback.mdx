@@ -1,0 +1,45 @@
+---
+title: "Changes and rollback"
+---
+
+When the Agent edits project content directly, OpenFic records each turn's changes so you can inspect diffs, roll back to an earlier point, or fork a conversation into an alternate draft.
+
+## Viewing session changes
+
+You can open the diff viewer from two places:
+
+- **Single-turn changes**: after the Agent modifies chapters, notes, characters, or world book entries, a summary card appears under that reply with counts by type and `+X -Y` line stats. Click **View session changes** on the card to open it.
+- **Full session changes**: click **View session changes** at the top-right of the session header to see every change made across the conversation.
+
+Inside the diff dialog, switch between **split view** (side by side) and **unified view** (inline), toggle word wrap, or click **Collapse changes** / **Expand changes** to fold or unfold all items.
+
+## Rolling back to an earlier message
+
+If an Agent turn heads in the wrong direction and the session is idle, hover over the corresponding user message and click **Rollback to here** below it. OpenFic restores the project to its state before that message was sent and places your original text and attachments back in the input box so you can edit and resend.
+
+When collaborative editing is enabled and an affected chapter also contains **manual edits you made after** the Agent's changes, the rollback dialog offers two options:
+
+| Rollback mode | Behavior | When to use |
+| :--- | :--- | :--- |
+| **Separate rollback** | Attempts to undo only the Agent's edits while keeping your later manual changes; aborts without rolling back if conflicts prevent a clean separation | You added a few paragraphs after the Agent edited a chapter and want to keep them |
+| **Full rollback** | Restores affected chapters to their state before the Agent's first edit, overwriting everything after that point | You want a clean reset to rewrite from before that turn |
+
+<Warning>
+  **Full rollback** overwrites manual edits made after the target message. Try **Separate rollback** first unless you specifically want a full reset.
+</Warning>
+
+## Forking a task
+
+To keep your current project content unchanged while trying a different plot direction or rewrite from an earlier turn, use **Fork task**:
+
+1. Hover below the target **Agent reply turn** and click the **Fork task** icon in its toolbar.
+2. The dialog prefills `<original session title>(Fork)` as the new session name. Edit it if needed and confirm.
+3. The new session inherits conversation history prior to that turn as context, **without rolling back your current project content**, so you can compare drafts side by side.
+
+## Viewing subagent progress
+
+When using **Plan** or delegating subtasks from a primary agent, the top of the session displays `N active agents`. Click it to view each subagent's status (Queued, Running, Waiting, Completed, Failed, or Cancelled).
+
+<Note>
+  Subagent sessions are read-only, though pending tool approvals can still be approved from either the subagent view or the primary session. Click **Return to primary** when you finish checking progress.
+</Note>

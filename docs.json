@@ -12,152 +12,312 @@
     "dark": "/images/dark.svg"
   },
   "navigation": {
-    "dropdowns": [
+    "languages": [
       {
-        "dropdown": "使用文档",
-        "icon": "book-open",
-        "groups": [
+        "language": "zh-Hans",
+        "default": true,
+        "dropdowns": [
           {
-            "group": "快速开始",
-            "expanded": true,
-            "pages": [
-              "index",
+            "dropdown": "使用文档",
+            "icon": "book-open",
+            "groups": [
               {
-                "group": "安装",
+                "group": "快速开始",
                 "expanded": true,
                 "pages": [
-                  "installation/desktop",
-                  "installation/docker",
-                  "installation/python"
+                  "index",
+                  {
+                    "group": "安装",
+                    "expanded": true,
+                    "pages": [
+                      "installation/desktop",
+                      "installation/docker",
+                      "installation/python"
+                    ]
+                  },
+                  "getting_started/provider",
+                  "getting_started/model",
+                  "getting_started/first_step",
+                  "getting_started/core-concepts"
                 ]
               },
-              "getting_started/provider",
-              "getting_started/model",
-              "getting_started/first_step",
-              "getting_started/core-concepts"
+              {
+                "group": "基础使用",
+                "expanded": true,
+                "pages": [
+                  "usage/projects",
+                  "usage/chapters-and-notes",
+                  "usage/editor",
+                  "usage/conversation",
+                  "usage/changes-and-rollback"
+                ]
+              },
+              {
+                "group": "设定与记忆",
+                "expanded": true,
+                "pages": [
+                  "context/characters",
+                  "context/world-info",
+                  "context/memory"
+                ]
+              },
+              {
+                "group": "定制与扩展",
+                "expanded": true,
+                "pages": [
+                  "customization/rules-and-prompts",
+                  "feature/skill",
+                  "feature/agent",
+                  "customization/prompt-templates",
+                  "extensions/web-search",
+                  "extensions/speech",
+                  "extensions/plugins"
+                ]
+              },
+              {
+                "group": "统计与偏好",
+                "expanded": true,
+                "pages": [
+                  "preferences/dashboard",
+                  "preferences/appearance"
+                ]
+              },
+              {
+                "group": "进阶部署与排错",
+                "expanded": true,
+                "pages": [
+                  "operations/remote-access",
+                  "postgre-sql",
+                  "operations/troubleshooting"
+                ]
+              }
             ]
           },
           {
-            "group": "基础使用",
-            "expanded": true,
-            "pages": [
-              "usage/projects",
-              "usage/chapters-and-notes",
-              "usage/editor",
-              "usage/conversation",
-              "usage/changes-and-rollback"
-            ]
-          },
-          {
-            "group": "设定与记忆",
-            "expanded": true,
-            "pages": [
-              "context/characters",
-              "context/world-info",
-              "context/memory"
-            ]
-          },
-          {
-            "group": "定制与扩展",
-            "expanded": true,
-            "pages": [
-              "customization/rules-and-prompts",
-              "feature/skill",
-              "feature/agent",
-              "customization/prompt-templates",
-              "extensions/web-search",
-              "extensions/speech",
-              "extensions/plugins"
-            ]
-          },
-          {
-            "group": "统计与偏好",
-            "expanded": true,
-            "pages": [
-              "preferences/dashboard",
-              "preferences/appearance"
-            ]
-          },
-          {
-            "group": "进阶部署与排错",
-            "expanded": true,
-            "pages": [
-              "operations/remote-access",
-              "postgre-sql",
-              "operations/troubleshooting"
+            "dropdown": "插件开发",
+            "icon": "puzzle-piece",
+            "groups": [
+              {
+                "group": "入门",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/overview",
+                  "plugin-sdk/getting-started/quickstart",
+                  "plugin-sdk/getting-started/project-structure",
+                  "plugin-sdk/getting-started/cli-and-debugging"
+                ]
+              },
+              {
+                "group": "核心概念",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/fundamentals/manifest-and-capabilities",
+                  "plugin-sdk/fundamentals/lifecycle-and-context",
+                  "plugin-sdk/fundamentals/events-and-sync"
+                ]
+              },
+              {
+                "group": "用户界面",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/ui/declarative-ui",
+                  "plugin-sdk/ui/scoped-css-and-devtools",
+                  "plugin-sdk/ui/iframe-and-sdk",
+                  "plugin-sdk/ui/slots-and-overlays"
+                ]
+              },
+              {
+                "group": "工作区",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/workspace/editor-operations",
+                  "plugin-sdk/workspace/tabs-and-navigation",
+                  "plugin-sdk/workspace/assistant-integration"
+                ]
+              },
+              {
+                "group": "数据服务",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/data-and-services/business-api",
+                  "plugin-sdk/data-and-services/storage-and-files",
+                  "plugin-sdk/data-and-services/http-and-oauth"
+                ]
+              },
+              {
+                "group": "Agent 扩展",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/agent/custom-tools",
+                  "plugin-sdk/agent/runtime-hooks",
+                  "plugin-sdk/agent/models-and-sessions",
+                  "plugin-sdk/agent/custom-workflows"
+                ]
+              },
+              {
+                "group": "API 参考",
+                "expanded": true,
+                "pages": [
+                  "plugin-sdk/reference/python-sdk",
+                  "plugin-sdk/reference/frontend-sdk",
+                  "plugin-sdk/reference/ui-effects",
+                  "plugin-sdk/reference/cli"
+                ]
+              }
             ]
           }
         ]
       },
       {
-        "dropdown": "插件开发",
-        "icon": "puzzle-piece",
-        "groups": [
+        "language": "en",
+        "dropdowns": [
           {
-            "group": "入门",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/overview",
-              "plugin-sdk/getting-started/quickstart",
-              "plugin-sdk/getting-started/project-structure",
-              "plugin-sdk/getting-started/cli-and-debugging"
+            "dropdown": "User Guide",
+            "icon": "book-open",
+            "groups": [
+              {
+                "group": "Quickstart",
+                "expanded": true,
+                "pages": [
+                  "en/index",
+                  {
+                    "group": "Installation",
+                    "expanded": true,
+                    "pages": [
+                      "en/installation/desktop",
+                      "en/installation/docker",
+                      "en/installation/python"
+                    ]
+                  },
+                  "en/getting_started/provider",
+                  "en/getting_started/model",
+                  "en/getting_started/first_step",
+                  "en/getting_started/core-concepts"
+                ]
+              },
+              {
+                "group": "Core Usage",
+                "expanded": true,
+                "pages": [
+                  "en/usage/projects",
+                  "en/usage/chapters-and-notes",
+                  "en/usage/editor",
+                  "en/usage/conversation",
+                  "en/usage/changes-and-rollback"
+                ]
+              },
+              {
+                "group": "Worldbuilding & Memory",
+                "expanded": true,
+                "pages": [
+                  "en/context/characters",
+                  "en/context/world-info",
+                  "en/context/memory"
+                ]
+              },
+              {
+                "group": "Customization & Extensions",
+                "expanded": true,
+                "pages": [
+                  "en/customization/rules-and-prompts",
+                  "en/feature/skill",
+                  "en/feature/agent",
+                  "en/customization/prompt-templates",
+                  "en/extensions/web-search",
+                  "en/extensions/speech",
+                  "en/extensions/plugins"
+                ]
+              },
+              {
+                "group": "Analytics & Preferences",
+                "expanded": true,
+                "pages": [
+                  "en/preferences/dashboard",
+                  "en/preferences/appearance"
+                ]
+              },
+              {
+                "group": "Deployment & Troubleshooting",
+                "expanded": true,
+                "pages": [
+                  "en/operations/remote-access",
+                  "en/postgre-sql",
+                  "en/operations/troubleshooting"
+                ]
+              }
             ]
           },
           {
-            "group": "核心概念",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/fundamentals/manifest-and-capabilities",
-              "plugin-sdk/fundamentals/lifecycle-and-context",
-              "plugin-sdk/fundamentals/events-and-sync"
-            ]
-          },
-          {
-            "group": "用户界面",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/ui/declarative-ui",
-              "plugin-sdk/ui/scoped-css-and-devtools",
-              "plugin-sdk/ui/iframe-and-sdk",
-              "plugin-sdk/ui/slots-and-overlays"
-            ]
-          },
-          {
-            "group": "工作区",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/workspace/editor-operations",
-              "plugin-sdk/workspace/tabs-and-navigation",
-              "plugin-sdk/workspace/assistant-integration"
-            ]
-          },
-          {
-            "group": "数据服务",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/data-and-services/business-api",
-              "plugin-sdk/data-and-services/storage-and-files",
-              "plugin-sdk/data-and-services/http-and-oauth"
-            ]
-          },
-          {
-            "group": "Agent 扩展",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/agent/custom-tools",
-              "plugin-sdk/agent/runtime-hooks",
-              "plugin-sdk/agent/models-and-sessions",
-              "plugin-sdk/agent/custom-workflows"
-            ]
-          },
-          {
-            "group": "API 参考",
-            "expanded": true,
-            "pages": [
-              "plugin-sdk/reference/python-sdk",
-              "plugin-sdk/reference/frontend-sdk",
-              "plugin-sdk/reference/ui-effects",
-              "plugin-sdk/reference/cli"
+            "dropdown": "Plugin Development",
+            "icon": "puzzle-piece",
+            "groups": [
+              {
+                "group": "Getting Started",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/overview",
+                  "en/plugin-sdk/getting-started/quickstart",
+                  "en/plugin-sdk/getting-started/project-structure",
+                  "en/plugin-sdk/getting-started/cli-and-debugging"
+                ]
+              },
+              {
+                "group": "Fundamentals",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/fundamentals/manifest-and-capabilities",
+                  "en/plugin-sdk/fundamentals/lifecycle-and-context",
+                  "en/plugin-sdk/fundamentals/events-and-sync"
+                ]
+              },
+              {
+                "group": "User Interface",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/ui/declarative-ui",
+                  "en/plugin-sdk/ui/scoped-css-and-devtools",
+                  "en/plugin-sdk/ui/iframe-and-sdk",
+                  "en/plugin-sdk/ui/slots-and-overlays"
+                ]
+              },
+              {
+                "group": "Workspace",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/workspace/editor-operations",
+                  "en/plugin-sdk/workspace/tabs-and-navigation",
+                  "en/plugin-sdk/workspace/assistant-integration"
+                ]
+              },
+              {
+                "group": "Data & Services",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/data-and-services/business-api",
+                  "en/plugin-sdk/data-and-services/storage-and-files",
+                  "en/plugin-sdk/data-and-services/http-and-oauth"
+                ]
+              },
+              {
+                "group": "Agent Extensions",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/agent/custom-tools",
+                  "en/plugin-sdk/agent/runtime-hooks",
+                  "en/plugin-sdk/agent/models-and-sessions",
+                  "en/plugin-sdk/agent/custom-workflows"
+                ]
+              },
+              {
+                "group": "API Reference",
+                "expanded": true,
+                "pages": [
+                  "en/plugin-sdk/reference/python-sdk",
+                  "en/plugin-sdk/reference/frontend-sdk",
+                  "en/plugin-sdk/reference/ui-effects",
+                  "en/plugin-sdk/reference/cli"
+                ]
+              }
             ]
           }
         ]

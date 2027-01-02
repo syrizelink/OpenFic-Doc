@@ -1,0 +1,286 @@
+---
+title: "Migrate to PostgreSQL"
+---
+
+By default, OpenFic uses SQLite as its storage backend. SQLite is an embedded database that is lightweight and portable, but because all data lives in a single file, it handles concurrent writes poorly. When many Agents run together or you work across multiple projects and sessions at once, write contention becomes noticeable. PostgreSQL is built for concurrency and supports more connections and parallel writes.
+
+<Tip>
+  SQLite is usually enough if you do not run many Agent sessions at the same time (`> 5`), store the database files on an SSD/NVMe drive, and do not work across multiple projects simultaneously.
+</Tip>
+
+<Warning>
+  Supported only for OpenFic instances installed with Python or Docker.
+</Warning>
+
+## Prerequisites
+
+Set up a working PostgreSQL server before migrating. To install one locally, see [PostgreSQL Downloads](https://www.postgresql.org/download/).
+
+By default, OpenFic stores data in two files: `openfic.db` for application data and `checkpoints.db` for Agent checkpoint data.
+
+Keep them separate by creating two PostgreSQL databases to replace each file.
+
+<table>
+  <colgroup>
+    <col width="138" />
+    <col width="359" />
+    <col width="138" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th style={{ textAlign: "center" }}>Database</th>
+      <th style={{ textAlign: "center" }}>Contents</th>
+      <th style={{ textAlign: "center" }}>Migratable</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td style={{ textAlign: "center" }}>openfic.db</td>
+      <td style={{ textAlign: "center" }}>Projects, chapters, characters, message history, statistics, and related data</td>
+      <td style={{ textAlign: "center" }}>Yes</td>
+    </tr>
+    <tr>
+      <td style={{ textAlign: "center" }}>checkpoints.db</td>
+      <td style={{ textAlign: "center" }}>Agent run states, checkpoints, and graph states required for recovery</td>
+      <td style={{ textAlign: "center" }}>No</td>
+    </tr>
+  </tbody>
+</table>
+
+The built-in `db migrate` tool copies application data from SQLite to PostgreSQL. Because the schema and queries are designed to stay compatible across both databases, this migration is usually lossless.
+
+`checkpoints.db` maps to [LangGraph SQLite Checkpoint](https://reference.langchain.com/python/langgraph.checkpoint.sqlite) and [LangGraph Checkpoint Postgres](https://reference.langchain.com/python/langgraph.checkpoint.postgres). Their checkpoint saver structures differ and cannot be converted directly, so checkpoint data cannot be migrated.
+
+<Danger>
+  Migrating to PostgreSQL discards checkpoint data. You will not be able to roll back or fork old sessions, and interrupted or paused sessions cannot be resumed (though you can still continue by sending a new message).
+</Danger>
+
+Back up the entire data directory containing `openfic.db` and `checkpoints.db` before you begin.
+
+## Migrate from SQLite to PostgreSQL
+
+The migration tool only copies data from the old database to the new one; it does not change OpenFic's storage configuration. Finish migrating before switching the backend. For a fresh install with no existing data to keep, skip to [Install OpenFic for PostgreSQL](#install-openfic-for-postgresql).
+
+<Steps>
+  <Step title="Create the databases">
+    Connect to your PostgreSQL server and create two databases:
+
+    ```sql
+    CREATE DATABASE openfic;
+    CREATE DATABASE openfic_checkpoints;
+    ```
+
+    `openfic` holds application data, and `openfic_checkpoints` holds new Agent checkpoint data. On a managed cloud database, you can create both in the provider console.
+
+    Make sure the database user OpenFic connects with can access both databases and create, read, and write tables.
+  </Step>
+  <Step title="Stop OpenFic">
+    Wait for any running Agents to finish, then stop OpenFic completely so writes during migration do not cause failures or inconsistencies.
+
+    With Python, press `Ctrl + C` in the terminal running the server.
+
+    With Docker, stop the container (replace `openfic` with your actual container name):
+
+    ```bash
+    docker stop openfic
+    ```
+
+    Back up the entire data directory or volume after stopping, and keep your original SQLite configuration until migration finishes and you verify the data.
+  </Step>
+  <Step title="Migrate application data">
+    The migration tool ships with OpenFic's optional PostgreSQL dependencies, which are not included in the default package. Install them first:
+
+    <Tabs>
+      <Tab title="Python">
+        Install the PostgreSQL extra in your existing Python environment:
+
+        ```bash
+        pip install --upgrade "openfic[postgresql]"
+        ```
+
+        Run the CLI migration tool with the source SQLite file and target PostgreSQL database:
+
+        ```bash
+        openfic db migrate --source-url "sqlite:////absolute/path/to/openfic.db" --target-url "postgresql+psycopg://openfic_user:your_password@db.example.com:5432/openfic"
+        ```
+
+        Replace `/absolute/path/to/openfic.db` with the full path to the database file (`~/.openfic/openfic.db` by default).
+
+        On Windows, the default source URL is `sqlite:///C:/Users/<username>/.openfic/openfic.db`.
+
+        If you run via `uvx`, use:
+
+        ```bash
+        uvx --python 3.12 --from "openfic[postgresql]@latest" openfic db migrate --source-url "sqlite:////absolute/path/to/openfic.db" --target-url "postgresql+psycopg://openfic_user:your_password@db.example.com:5432/openfic"
+        ```
+      </Tab>
+      <Tab title="Docker">
+        Pull the image with PostgreSQL dependencies:
+
+        ```bash
+        docker pull ghcr.io/syrizelink/openfic:latest-postgresql
+        ```
+
+        Run a temporary container against your existing data volume:
+
+        ```bash
+        docker run --rm \
+          -v "openfic:/data" \
+          --entrypoint /app/.venv/bin/openfic \
+          ghcr.io/syrizelink/openfic:latest-postgresql \
+          db migrate \
+          --source-url "sqlite:////data/openfic.db" \
+          --target-url "postgresql+psycopg://openfic_user:your_password@db.example.com:5432/openfic"
+        ```
+
+        If you used a host bind mount, replace `-v "openfic:/data"` with your existing mount flag. If PostgreSQL runs in another container, attach the temporary container to that Docker network with `--network`.
+      </Tab>
+    </Tabs>
+
+    Replace `openfic_user`, `your_password`, and `db.example.com` with your actual database credentials and host.
+
+    <Note>
+      The target application database must be empty so the migration tool can create the schema and handle structural differences.<br />If the target database already contains application data, migration is rejected without overwriting existing rows.<br />URL-encode special characters such as `@`, `:`, and `/` in the username or password.
+    </Note>
+  </Step>
+  <Step title="Verify the migration">
+    When migration succeeds, the terminal prints `数据库迁移完成` ("database migration complete") along with the migrated table count, row count, and verification status. `checks=rows,primary-keys,foreign-keys,checksum:ok` confirms that row counts, primary keys, foreign keys, and checksums all passed.
+
+    If it reports a source database version mismatch, start the latest version of OpenFic once using your SQLite configuration, wait for the schema upgrade to complete and the UI to load, stop the server, and rerun the migration.
+
+    In some cases, migration fails with `存在无法解析的外键引用` ("unresolved foreign key references exist"). The `--repair-orphaned-references` flag sets nullable dangling references to `NULL` and deletes dangling rows that cannot be kept during import. Because this modifies the target data, back up first and inspect the error output before using it.
+  </Step>
+</Steps>
+
+After migration succeeds, continue below to switch your database configuration. The original SQLite files stay on disk and are not deleted, but new writes after the switch go only to PostgreSQL.
+
+## Install OpenFic for PostgreSQL
+
+OpenFic provides PostgreSQL support through optional dependencies. Install the matching Python package or Docker image, then configure connection URLs for both the application database and the checkpoint database.
+
+| Variable | Purpose |
+| :-- | :-- |
+| `OPENFIC_DATABASE_BACKEND` | Set to `postgresql` to switch the application database backend to PostgreSQL |
+| `OPENFIC_DATABASE_URL` | Application database connection URL using the `postgresql+psycopg://` scheme |
+| `OPENFIC_CHECKPOINT_DATABASE_URL` | Checkpoint database connection URL using the `postgresql://` scheme |
+
+<Warning>
+  Even on PostgreSQL, OpenFic still needs a local data directory for keys, covers, and attachments. When migrating an existing instance, keep using the original data directory and preserve its `.key` file. If `.key` is missing, OpenFic generates a new encryption key and **cannot decrypt** existing provider API keys, web search keys, ASR keys, or Cloudflare tunnel tokens.
+</Warning>
+
+### Python
+
+<Steps>
+  <Step title="Install PostgreSQL dependencies">
+    If you use `pip`, Conda, or venv, activate the environment first, then run:
+
+    ```bash
+    pip install --upgrade "openfic[postgresql]"
+    ```
+
+    Skip this step if you already installed the extra during migration. For Python environment setup, see [Install with Python](/en/installation/python).
+  </Step>
+  <Step title="Configure database connections">
+    Create or edit `.env` in your OpenFic data directory (`~/.openfic/.env` by default):
+
+    ```dotenv
+    OPENFIC_DATABASE_BACKEND=postgresql
+    OPENFIC_DATABASE_URL=postgresql+psycopg://openfic_user:your_password@db.example.com:5432/openfic
+    OPENFIC_CHECKPOINT_DATABASE_URL=postgresql://openfic_user:your_password@db.example.com:5432/openfic_checkpoints
+    ```
+
+    Replace the placeholders with your database credentials and host. Keep any other existing lines in `.env`; only add or update these three variables.
+
+    If you set a custom data directory via `OPENFIC_DATA_DIR`, place `.env` there and continue passing the same `OPENFIC_DATA_DIR` on startup. System environment variables take precedence over `.env`.
+  </Step>
+  <Step title="Start the server">
+    ```bash
+    openfic serve
+    ```
+
+    With `uvx`, specify the PostgreSQL extra on every launch:
+
+    ```bash
+    uvx --python 3.12 --from "openfic[postgresql]@latest" openfic serve
+    ```
+
+    Open [http://localhost:8000](http://localhost:8000). On first startup with the PostgreSQL checkpoint backend, OpenFic creates the required tables automatically.
+  </Step>
+</Steps>
+
+### Docker
+
+The PostgreSQL image uses the `latest-postgresql` tag. To pin a release, use `X.Y.Z-postgresql`.
+
+<Steps>
+  <Step title="Pull the image">
+    ```bash
+    docker pull ghcr.io/syrizelink/openfic:latest-postgresql
+    ```
+  </Step>
+  <Step title="Configure database connections">
+    Create `.env.postgresql` in the directory where you run Docker commands:
+
+    ```dotenv
+    OPENFIC_DATABASE_BACKEND=postgresql
+    OPENFIC_DATABASE_URL=postgresql+psycopg://openfic_user:your_password@db.example.com:5432/openfic
+    OPENFIC_CHECKPOINT_DATABASE_URL=postgresql://openfic_user:your_password@db.example.com:5432/openfic_checkpoints
+    ```
+
+    Replace the placeholders and make sure the database server is reachable from inside the container. Inside a container, `localhost` points to the container itself. If PostgreSQL runs in another container on the same Docker network, use that service name as the host.
+  </Step>
+  <Step title="Start the container">
+    If migrating from an existing container, remove the stopped old container once migration succeeds:
+
+    ```bash
+    docker rm openfic
+    ```
+
+    Recreate the container using the PostgreSQL image and env file:
+
+    ```bash
+    docker run -d -p 8000:8000 \
+      -v "openfic:/data" \
+      --env-file .env.postgresql \
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest-postgresql
+    ```
+
+    Preserve any custom `-p`, `-v`, or `--network` flags from your previous setup.
+
+    If you use Docker Compose, update your configuration to:
+
+    ```yaml
+    services:
+      openfic:
+        image: ghcr.io/syrizelink/openfic:latest-postgresql
+        ports:
+          - "8000:8000"
+        volumes:
+          - openfic:/data
+        env_file:
+          - .env.postgresql
+        restart: unless-stopped
+
+    volumes:
+      openfic:
+    ```
+
+    Place `.env.postgresql` in the same directory as your Compose file and run:
+
+    ```bash
+    docker compose up -d
+    ```
+
+    Keep your existing volume or bind-mount settings. Compose-managed volumes typically include the project name prefix, so make sure the migration command and the new container mount the exact same volume.
+  </Step>
+  <Step title="Verify the service">
+    Open [http://localhost:8000](http://localhost:8000), confirm your projects, chapters, and message history are intact, and send a new message to verify Agents work.
+
+    If the container fails to start, inspect its logs:
+
+    ```bash
+    docker logs openfic
+    ```
+  </Step>
+</Steps>

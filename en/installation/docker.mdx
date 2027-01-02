@@ -1,0 +1,207 @@
+---
+title: "Use Docker"
+icon: "docker"
+---
+
+<Note>
+  Make sure [Docker](https://docs.docker.com/get-started/get-docker/) is installed before you start.
+</Note>
+
+## Quick start
+
+### Docker
+
+<Steps>
+  <Step title="Pull the image">
+    Pull the OpenFic image from [GitHub Container Registry](https://github.com/syrizelink/OpenFic/pkgs/container/openfic):
+
+    ```bash
+    docker pull ghcr.io/syrizelink/openfic:latest
+    ```
+  </Step>
+  <Step title="Start the container">
+    ```bash
+    docker run -d -p 8000:8000 -v "openfic:/data" \
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest
+    ```
+
+    | Option | Purpose |
+    | :-- | :-- |
+    | `-d` | Run the container in the background. |
+    | `-p 8000:8000` | Map host port `8000` to container port `8000`. |
+    | `-v "openfic:/data"` | Mount the Docker volume named `openfic` to `/data` inside the container so data persists across restarts. |
+    | `--name openfic` | Assign a name to the container. |
+    | `--restart unless-stopped` | Restart OpenFic automatically when Docker restarts, unless you stopped the container manually. |
+  </Step>
+  <Step title="Open OpenFic">
+    Once the container starts, open [http://localhost:8000](http://localhost:8000) in your browser.
+
+    If you are running on a cloud server, replace `localhost` with the server's public IP and allow port `8000` through your firewall.
+  </Step>
+</Steps>
+
+### Docker Compose
+
+<Steps>
+  <Step title="Create the config file">
+    Example `docker-compose.yml`:
+
+    ```yaml
+    services:
+      openfic:
+        image: ghcr.io/syrizelink/openfic:latest
+        ports:
+          - "8000:8000"
+        volumes:
+          - openfic:/data
+        restart: unless-stopped
+
+    volumes:
+      openfic:
+    ```
+
+    You can also download the sample file from [GitHub](https://github.com/syrizelink/OpenFic/blob/main/docker-compose.yml).
+  </Step>
+  <Step title="Start the service">
+    ```shellscript
+    docker compose up -d
+    ```
+  </Step>
+  <Step title="Open OpenFic">
+    Once the container starts, open [http://localhost:8000](http://localhost:8000) in your browser.
+  </Step>
+</Steps>
+
+## Common configuration
+
+### Custom port
+
+If port `8000` is already in use or you prefer a different port, change the host side of the port mapping. For example, to expose port `8080`:
+
+```bash
+docker run -d -p 8080:8000 -v "openfic:/data" \
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
+```
+
+Then open [http://localhost:8080](http://localhost:8080).
+
+### Store data in a local directory
+
+The default command uses a Docker named volume. To mount a host directory directly to `/data`:
+
+```bash
+docker run -d -p 8000:8000 -v "/absolute/path/to/openfic-data:/data" \
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
+```
+
+Replace `/absolute/path/to/openfic-data` with the real path on your host and make sure Docker has read and write permission to it.
+
+### Pin a version
+
+OpenFic follows [Semantic Versioning](https://semver.org/). Use a `:X.Y.Z` tag to pin a specific release. Available versions are listed on [Package Versions](https://github.com/syrizelink/OpenFic/pkgs/container/openfic/versions):
+
+```bash
+docker run -d -p 8000:8000 -v "openfic:/data" \
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:X.Y.Z
+```
+
+Replace `:X.Y.Z` with the version you want to keep so the container does not move with `latest`.
+
+### Enable an access password
+
+When deploying on a public server or sharing over a LAN, set `OPENFIC_AUTH_PASSWORD` to require a login password:
+
+```bash
+docker run -d -p 8000:8000 -v "openfic:/data" \
+  -e OPENFIC_AUTH_PASSWORD="your-strong-password" \
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
+```
+
+If you expose OpenFic over HTTPS through a reverse proxy such as Nginx or Caddy, make sure WebSocket forwarding is enabled. Without it, real-time collaboration and Agent status updates may not arrive.
+
+See [Remote access](/en/operations/remote-access) for more options.
+
+## Updates
+
+### Automatic updates
+
+Automatic updates require the `latest` image tag rather than a pinned version.
+
+Run a one-time update with [Watchtower](https://github.com/nicholas-fedor/watchtower):
+
+```shellscript
+docker run --rm \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  nickfedor/watchtower --run-once openfic
+```
+
+Replace `openfic` with your container name if you changed it.
+
+To check for updates on a schedule, run a persistent Watchtower container:
+
+```shellscript
+docker run -d \
+  --name openfic-watchtower --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  nickfedor/watchtower --interval 86400 openfic
+```
+
+This checks every `86400` seconds (24 hours).
+
+To run at a specific time of day, replace `--interval 86400` with a **6-field cron expression** (`seconds minutes hours day-of-month month day-of-week`):
+
+- `--schedule "0 0 3 * * *"`: check and update daily at 3:00 AM.
+- `--schedule "0 0 4 * * *" --cleanup`: check and update daily at 4:00 AM, and remove old images.
+
+### Manual updates
+
+<Tabs>
+  <Tab title="Docker">
+    ```shellscript
+    docker rm -f openfic
+    docker pull ghcr.io/syrizelink/openfic:latest
+    docker run -d -p 8000:8000 -v "openfic:/data" \
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest
+    ```
+
+    If you configured custom ports, environment variables, or bind mounts, include the same `-p`, `-e`, and `-v` flags when recreating the container.
+  </Tab>
+  <Tab title="Docker Compose">
+    Run these commands in the directory containing `docker-compose.yml`:
+
+    ```shellscript
+    docker compose pull
+    docker compose up -d
+    ```
+  </Tab>
+</Tabs>
+
+## Uninstall
+
+<Steps>
+  <Step title="Stop and remove the container">
+    ```bash
+    docker rm -f openfic
+    ```
+  </Step>
+  <Step title="Remove the local image (optional)">
+    ```bash
+    docker image rm ghcr.io/syrizelink/openfic:latest
+    ```
+  </Step>
+  <Step title="Remove the data volume (optional)">
+    ```bash
+    docker volume rm openfic
+    ```
+
+    <Warning>
+      This permanently deletes all projects, databases, and settings inside the volume. Back up your data first.
+    </Warning>
+  </Step>
+</Steps>

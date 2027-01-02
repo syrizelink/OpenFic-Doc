@@ -1,0 +1,176 @@
+---
+title: "Project structure"
+---
+
+OpenFic does not enforce fixed `backend/` or `frontend/` directories. Every path resolves relative to [`plugin.json`](/en/plugin-sdk/fundamentals/manifest-and-capabilities) at the root, so you can organize files by language or feature as long as they follow relative POSIX path rules and public resource declarations.
+
+## Recommended layouts
+
+<Tabs>
+  <Tab title="Python-only declarative plugin">
+    ```text
+    writing-tracker/
+    ├── plugin.json
+    ├── plugin.dev.json          # Optional: offline check and packaging config
+    ├── README.md                # Optional: rendered on the Overview tab via detail
+    ├── main.py                  # Backend entry referenced by entry
+    ├── assets/
+    │   └── icon.svg             # Plugin icon
+    └── fixtures/
+        └── panel.json           # Declarative UI snapshot for offline validation
+    ```
+
+    Declarative-only plugins need no Node.js or frontend build step. Zip the directory and install it.
+  </Tab>
+
+  <Tab title="Hybrid or Iframe plugin">
+    ```text
+    story-board/
+    ├── plugin.json
+    ├── plugin.dev.json
+    ├── main.py                  # Optional: backend commands, tools, or intervals
+    ├── assets/
+    │   └── icon.svg
+    ├── src/                     # Frontend source, excluded when packaging
+    │   └── main.ts
+    ├── package.json             # Lint, type-check, and build scripts
+    ├── tsconfig.json
+    └── dist/                    # Build output, listed in resources and packaged
+        ├── index.html
+        └── app.js
+    ```
+
+    When using Iframe views, exclude source directories in `package.exclude` and expose only the compiled static directory (`dist`) via `resources`.
+  </Tab>
+</Tabs>
+
+<Note>
+  All plugin paths must be relative POSIX paths. Absolute paths, `..`, backslashes `\`, colons `:`, and null bytes `\0` are rejected. Packages cannot contain symlinks.
+</Note>
+
+## Public resources, icons, and documentation
+
+### Public resource allowlist
+
+Only files and directories listed in the `resources` array of `plugin.json` are readable from the browser or bridge:
+
+- An Iframe view's `entry` HTML and the local JS, CSS, and image assets it loads.
+- Files read via `context.assets.read(name)` and `window.OpenFic.assets.read(name)`.
+- `asset` files passed to the [declarative](/en/plugin-sdk/ui/declarative-ui) `Image` / `Project.Image` components.
+- `asset` icons returned by a status bar `status` command.
+- Image icons referenced by `host.register_tool(..., icon=...)`.
+
+Files omitted from `resources` stay private even if they exist inside the package. Backend code such as `main.py` cannot be served through the asset route.
+
+### Icon rules
+
+Root plugin icons and view icons accept `.png`, `.jpg`, `.jpeg`, `.webp`, and `.svg`, up to `256 KiB` each.
+
+- `sidebar.extensions` views require a relative image path for `icon`, falling back to the manifest's root `icon` when omitted.
+- `settings` views require `icon`, either a Lucide icon name or a relative image path.
+- Other slots such as `editor.toolbar` and `menu.*` use Lucide icon names.
+- `statusbar` and `editor.statusbar` forbid `icon` in the manifest; return icons dynamically from the `status` command instead.
+
+The host validates SVG icons strictly. It rejects `DOCTYPE`, `ENTITY`, `xml-stylesheet`, non-SVG XML namespaces, `<script>`, `foreignObject`, `iframe`, `object`, `embed`, `discard`, any `on*` event attribute, `xml:base`, external `href`/`src`/`url()`, backslash escapes `\`, and CSS `image-set()`, `image()`, or `src()`. It also blocks SMIL elements (`animate`, `animateMotion`, `animateTransform`, `set`) from targeting `href`, `src`, `style`, `base`, or `on*` attributes. Inside an SVG, only `#fragment` references and valid `data:image/(png|jpeg|webp);base64,...` bitmaps are allowed, and `<style>` permits only `@media`, `@supports`, and `@keyframes`.
+
+### Overview doc and images
+
+Set the manifest `detail` field to a Markdown file inside the package. If omitted, the host looks for `README.md` at the root (case-insensitive). OpenFic renders this document on the **Overview** tab in plugin management, while metadata and permissions appear on the **Information** tab. Local images referenced inside the Markdown file are served from a dedicated route with a restricted CSP and support `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, and `.svg`.
+
+## Development config: plugin.dev.json
+
+Add an optional `plugin.dev.json` at the plugin root to configure offline UI checks and packaging filters:
+
+```json plugin.dev.json
+{
+  "fixtures": [
+    {
+      "view": "panel",
+      "file": "fixtures/panel.json"
+    }
+  ],
+  "package": {
+    "include": ["plugin.json", "main.py", "assets/**", "dist/**"],
+    "exclude": ["src/**", "fixtures/**", "tests/**", "README.draft.md"]
+  }
+}
+```
+
+| Field | Default | Description |
+| :--- | :--- | :--- |
+| `fixtures` | `[]` | List of declarative UI JSON snapshots. Each entry has `view` and `file`, and `view` must match a declarative view declared in `plugin.json`. |
+| `package.include` | `["**"]` | Relative path globs included in the ZIP archive. |
+| `package.exclude` | `[]` | Relative path globs excluded from the `include` set. `plugin.json` is always kept and cannot be excluded. |
+
+Check and pack automatically skip common directories and artifacts such as `.git`, `node_modules`, and `__pycache__`. See [CLI commands](/en/plugin-sdk/reference/cli#packaging-limits) for the full list.
+
+### Writing UI fixtures
+
+Because offline static checks do not execute plugin Python code, dynamically built declarative views need UI fixtures to validate tree structure, component props, and scoped CSS:
+
+```json fixtures/panel.json
+{
+  "tree": {
+    "type": "Card",
+    "props": { "size": "2" },
+    "children": [
+      { "type": "Heading", "props": { "size": "3" }, "children": "Fog Harbor Notes" },
+      { "type": "Progress", "props": { "value": 42 } }
+    ]
+  }
+}
+```
+
+A fixture matches the [`UIDocument`](/en/plugin-sdk/ui/declarative-ui) returned by `render`. You can also pass one ad hoc with `openfic plugin check --ui fixtures/panel.json`.
+
+## Tooling and type definitions
+
+### Python backend
+
+The backend entry module runs inside the host process. `register(host)` receives the registration object, and commands and hooks receive [`PluginContext`](/en/plugin-sdk/fundamentals/lifecycle-and-context). Install `ruff` if you want `openfic plugin check --run-checks` to lint your Python code. For type annotations, import inside a `TYPE_CHECKING` guard:
+
+```python
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.plugins import PluginContext
+```
+
+Using `TYPE_CHECKING` avoids a hard runtime dependency on host internal package paths.
+
+### @openfic/plugin-sdk
+
+`packages/plugin-sdk` in the OpenFic repository ships zero-runtime-dependency TypeScript definitions and module wrappers (currently `2.0.0`) for Iframe views and declarative UI helpers:
+
+```bash
+npm install --save-dev /path/to/OpenFic/packages/plugin-sdk
+```
+
+This provides `PluginManifest`, `PluginDevelopmentConfig`, `UIDocument`, `UINode`, `UIPropsFor<C>`, `UIIconName`, `UIActionResult`, and `OpenFicSDK`:
+
+```ts src/main.ts
+import OpenFic from "@openfic/plugin-sdk";
+
+const context = await OpenFic.ready;
+if (context.chapterId) {
+  const chapter = await OpenFic.chapters.get(context.chapterId);
+  console.log(chapter.title);
+}
+```
+
+Without the npm package, you can access `window.OpenFic` directly or fetch `GET /api/v1/plugins/sdk.d.ts` from a running server. The host injects the ticketed `sdk.js` into Iframe HTML `<head>` automatically, so do not hardcode a `sdk.js` script path in your page.
+
+### @openfic/plugin-devtools
+
+`packages/plugin-devtools` ships the same PostCSS compiler the host uses, plus an offline CSS diagnostic CLI. It is useful for plugins that attach [`UIDocument.css`](/en/plugin-sdk/ui/scoped-css-and-devtools):
+
+```bash
+npm install --save-dev /path/to/OpenFic/packages/plugin-devtools
+npx openfic-plugin-ui css ./panel.css
+```
+
+When `openfic-plugin-ui` is on `PATH` or you run inside the OpenFic source repository, `openfic plugin check` invokes it automatically against fixtures and top-level `CSS` / `STYLES` string assignments in Python files. See [Scoped CSS](/en/plugin-sdk/ui/scoped-css-and-devtools) for rules.
+
+### Frontend package.json scripts
+
+For plugins containing JS/TS files, define `lint` and `type-check` (or `typecheck`) scripts in `package.json`. Running `openfic plugin check --run-checks` executes those scripts and folds their diagnostics into the report.

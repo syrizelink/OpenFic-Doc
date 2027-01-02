@@ -1,0 +1,37 @@
+---
+title: "World book"
+---
+
+Open **World Book** from the left navigation bar to maintain your story's background settings, rules, locations, factions, and items per project. Every project automatically has its own single world book, so you do not need to create or link one manually.
+
+## Notes, characters, and world books compared
+
+| Type | What to store | Typical use |
+| :--- | :--- | :--- |
+| **Notes** | Outlines, chapter beats, foreshadowing lists, research notes, to-dos | Organized into categories; can be locked or hidden from the Agent for quick reference and edits |
+| **Characters** | Appearance, backstory, personality, speech habits, and relationships | Avatars and a visual graph for ensemble casts and multi-hop relationship queries |
+| **World Book** | World rules, geography, factions, institutions, special items, and glossary terms | Per-entry enable toggles, pinning, and reusable `.json` imports |
+
+## Managing world book entries
+
+Pick a project from the dropdown at the top-left of the page to manage its world book entries:
+
+<Frame>
+  ![World book entry list and editor](/images/screenshot/guide-world-info.png)
+</Frame>
+
+- **Creating and editing**: click **New Entry**, then add an entry name and Markdown body. The entry's token count updates live at the **bottom-left of the editor status bar** and beneath each item in the left list.
+- **Enable / Disable**: turn off an entry that is not active yet so you keep the content saved without distracting the Agent.
+- **Pinning and sorting**: the sort menu provides **Sort by Order**, **Sort by UID**, **Sort by Tokens**, and **Sort by Name** (click the active option again to toggle ascending/descending). When **Sort by Order** (ascending) is active outside multi-select mode, drag handles appear on the left side of each item so you can reorder entries directly. Right-clicking an entry and choosing **Pin to top** moves it once to position 1 in the current order (it does not stay pinned when sorting by name or tokens).
+- **Search and batch actions**: filter entries by keyword. In multi-select mode, **New Entry** changes to **Delete Selected**, while **Enable Selected** and **Disable Selected** appear in the context menu.
+
+## Importing a world book (JSON)
+
+Click the **Import** icon in the toolbar, then drag and drop or choose a `.json` world book file (compatible with the SillyTavern world book format, up to `10 MB` per file):
+
+| Import mode | Behavior |
+| :--- | :--- |
+| **Append** | Keeps existing entries; overwrites any existing entry with the same name |
+| **Overwrite** | Deletes all existing entries in the current project's world book before importing the file |
+
+Check the total entry count and enabled count in the preview, then click **Start Import**. This version supports importing `.json` only; export is not available yet.

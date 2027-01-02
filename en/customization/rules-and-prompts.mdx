@@ -1,0 +1,51 @@
+---
+title: "Rules and quick prompts"
+---
+
+Start with **Rules** and **Quick prompts** when you want to adjust how the Agent writes or save frequent instructions. You don't need to rewrite the underlying system prompts right away. OpenFic has four customization layers:
+
+| Layer | Scope and trigger | Best for |
+| :--- | :--- | :--- |
+| **Rules** | Always active (global or per project) | Ongoing constraints: POV, banned words, reply language, prose style |
+| **Quick prompts** | Type `/` in the chat box or pick from the `+` menu | Repeated instructions: `/polish`, `/check-continuity`, `/expand-scene` |
+| [Skills](/en/feature/skill) | Enabled globally, then invoked with `/` or assigned to an agent | Structured writing guides and reference docs: character design, outline review, pacing checks |
+| [Prompt](/en/customization/prompt-templates) | Replaces the full system prompt of a built-in or custom agent | Rewriting base instructions for an agent, summary task, or compaction task |
+
+## Rules
+
+Add long-term writing constraints in **Settings** → **Rules**:
+
+<Frame>
+  ![Rules management panel in Settings](/images/screenshot/guide-rules-settings.png)
+</Frame>
+
+- **Scope**: Use the dropdown at the top left to switch between **Global** (applies to every project) and a specific project (applies only to that novel).
+- **Controls**: Click the `+` icon button to the right of the search box to add a rule. Fill in **Title** and **Content** on the right (the live token count appears next to each label), then click **Save** at the bottom.
+- **Examples**:
+  - **Global rule examples** (keep these free of character names or book-specific lore):
+    - *Point of view*: "Write prose in third-person limited POV close to the protagonist's senses. Avoid purple prose and summarizing narration."
+    - *Language*: "Write all analysis, suggestions, and prose rewrites in English."
+  - **Project rule example** (add under that project's scope only):
+    - *POV restriction*: "Keep this chapter and the ones after it strictly in the protagonist's POV. Do not reveal the antagonist's motives yet."
+- **Reuse**: Open a rule's `...` menu or right-click it and select **Copy to scope** to copy it to another project or promote it to global scope.
+
+## Quick prompts
+
+Save frequent actions as `/` commands in **Settings** → **Quick prompts**:
+
+<Frame>
+  ![Quick prompts panel in Settings](/images/screenshot/guide-quick-prompts.png)
+</Frame>
+
+- **Command**: Do not include spaces or slashes `/` (for example, `polish` or `check-continuity`).
+- **Content**: The live token count appears on the right. Click **Save** at the bottom after editing.
+- **Scope and reuse**: Quick prompts support global and project scopes and **Copy to scope**, just like rules.
+- **Usage**: Type `/` at the start of a line or after a space in the chat input box (the picker searches both skills and quick prompts). Selecting an item inserts its plain text into the box without sending it right away. You can also pick common quick prompts from the `+` menu at the bottom left of the input box.
+
+<Note>
+  **Settings** → **Rules** and **Settings** → **Quick prompts** are locked while an Agent session is running. Wait for the session to finish before making changes.
+</Note>
+
+<Tip>
+  Keep rules short. Put long guidelines that you only need for specific tasks into a [Skill](/en/feature/skill) so they load on demand instead of taking up context on every turn.
+</Tip>

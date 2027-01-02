@@ -1,0 +1,78 @@
+---
+title: "Model calls"
+---
+
+Use `context.models` to call language models configured in OpenFic directly, or use `context.agent` to start, continue, and cancel full Agent sessions in code.
+
+## Call models directly
+
+Every model-call method requires the `agent.models` permission.
+
+| Method | Description |
+| :--- | :--- |
+| `context.models.create(model_id=None, **options)` | Builds a LangChain chat model instance. If `model_id` is omitted, uses the active Agent run's `model_config`. Only three sampling options pass through: `temperature`, `max_tokens`, and `top_p`. |
+| `context.models.complete(messages, model_id=None, **options)` | Convenience completion helper that returns `{"role": "assistant", "content": ..., "tool_calls": [...]}`. Iframe views can call `OpenFic.models.complete` directly. |
+| `context.models.invoke(model, messages)` | Calls a model instance using the host retry policy (`invoke_model_with_retry`) and session tracing metadata. |
+
+```python
+async def summarize(context, params):
+    reply = await context.models.complete(
+        [
+            {"role": "system", "content": "Summarize the following plot in two sentences."},
+            {"role": "user", "content": params["text"]},
+        ],
+        model_id=context.settings.get("summary_model_id") or None,
+        temperature=0.3,
+        max_tokens=300,
+    )
+    return {"summary": reply["content"]}
+```
+
+## Control Agent sessions
+
+Use `context.agent` to drive complete Agent conversations:
+
+| Method | Required permissions | Description |
+| :--- | :--- | :--- |
+| `start(project_id, model_id, **options)` | `agent.invoke` + `sessions.write` | Calls `POST /agent/sessions` to create a session and returns a response dictionary containing `session_id`. |
+| `send(session_id, message, **options)` | `agent.invoke` + `sessions.write` | Calls `POST /agent/sessions/{session_id}/message` to send a user message. |
+| `cancel(session_id)` | `agent.invoke` + `sessions.write` | Calls `POST /agent/sessions/{session_id}/cancel` to stop a running session. |
+| `tools()` | `agent.invoke` | **Synchronous method.** Lists currently available built-in non-plugin tools and their JSON Schemas. Do not call it with `await`. |
+| `call_tool(name, arguments)` | `agent.invoke` | Calls a built-in tool inside an active versioned session (see [Custom tools](/en/plugin-sdk/agent/custom-tools#call-built-in-tools)). |
+| `context_messages(messages, *, builtin=True)` | `agent.hooks` | `builtin` is keyword-only and does not require `agent.invoke`. When `builtin=True` and `max_context_tokens` is set, runs the built-in `build_context` first, then passes messages through the plugin prompt hook pipeline and returns a LangChain message list. |
+
+## Examples
+
+<Tabs>
+  <Tab title="Python backend">
+    ```python main.py
+    async def run_review(context, params):
+        session = await context.agent.start(
+            project_id=params["projectId"],
+            model_id=params["modelId"],
+        )
+        return await context.agent.send(
+            session["session_id"],
+            "Check whether the timelines in Chapter 1 and Chapter 2 are consistent.",
+        )
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    Calls sent from an Iframe through `/rpc` do not carry an active Agent's `model_config`, so you must pass `modelId` explicitly:
+
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const reply = await OpenFic.models.complete(
+      [
+        { role: "system", content: "Suggest three character names." },
+        { role: "user", content: "Setting: coastal mystery novel." },
+      ],
+      "your-model-id",
+      { temperature: 0.7 },
+    );
+    console.log(reply.content);
+    ```
+  </Tab>
+</Tabs>

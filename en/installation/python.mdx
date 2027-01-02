@@ -1,0 +1,218 @@
+---
+title: "Use Python"
+icon: "python"
+---
+
+<Note>
+  Make sure [Python](https://www.python.org/downloads/) is installed before you start.
+</Note>
+
+<Warning>
+  OpenFic supports **Python 3.12 and 3.13** only. Other versions may fail during installation or at runtime.
+</Warning>
+
+## Quick start
+
+### pip
+
+<Note>
+  Installing directly with `pip` modifies your global Python environment. To keep it isolated, use uv, Conda, or venv instead.
+</Note>
+
+<Steps>
+  <Step title="Install OpenFic">
+    ```bash
+    pip install openfic
+    ```
+  </Step>
+  <Step title="Start the server">
+    ```shellscript
+    openfic serve
+    ```
+  </Step>
+  <Step title="Open OpenFic">
+    When startup finishes, open [http://localhost:8000](http://localhost:8000) in your browser.
+  </Step>
+</Steps>
+
+### uv
+
+<Steps>
+  <Step title="Install uv">
+    Follow the [Getting Started](https://docs.astral.sh/uv/getting-started/) guide to install `uv`.
+  </Step>
+  <Step title="Run OpenFic">
+    ```bash
+    uvx --python 3.12 openfic@latest serve
+    ```
+  </Step>
+  <Step title="Open OpenFic">
+    When startup finishes, open [http://localhost:8000](http://localhost:8000) in your browser.
+  </Step>
+</Steps>
+
+### Conda
+
+<Steps>
+  <Step title="Install Anaconda or Miniconda">
+    Follow the [Getting Started](https://www.anaconda.com/docs/getting-started/installation) guide to install Anaconda or Miniconda.
+  </Step>
+  <Step title="Create a Conda environment">
+    ```shellscript
+    conda create -n openfic python=3.12
+    ```
+  </Step>
+  <Step title="Activate the environment">
+    ```shellscript
+    conda activate openfic
+    ```
+  </Step>
+  <Step title="Install OpenFic">
+    ```shellscript
+    pip install openfic
+    ```
+  </Step>
+  <Step title="Start the server">
+    ```bash
+    openfic serve
+    ```
+  </Step>
+  <Step title="Open OpenFic">
+    When startup finishes, open [http://localhost:8000](http://localhost:8000) in your browser.
+  </Step>
+</Steps>
+
+### venv
+
+`venv` is Python's built-in virtual environment tool.
+
+<Steps>
+  <Step title="Create a virtual environment">
+    ```shellscript
+    python -m venv .venv
+    ```
+
+    This creates `.venv` in the current directory, so switch to your preferred folder first.
+  </Step>
+  <Step title="Activate the virtual environment">
+    Linux/macOS:
+
+    ```shellscript
+    source .venv/bin/activate
+    ```
+
+    Windows (PowerShell):
+
+    ```powershell
+    .venv\Scripts\Activate.ps1
+    ```
+
+    Windows (CMD):
+
+    ```cmd
+    .venv\Scripts\activate
+    ```
+  </Step>
+  <Step title="Install OpenFic">
+    ```shellscript
+    pip install openfic
+    ```
+  </Step>
+  <Step title="Start the server">
+    ```bash
+    openfic serve
+    ```
+  </Step>
+  <Step title="Open OpenFic">
+    When startup finishes, open [http://localhost:8000](http://localhost:8000) in your browser.
+  </Step>
+</Steps>
+
+## Common configuration
+
+### Custom port
+
+If port `8000` is already in use, pass `--port` to use another port:
+
+```bash
+openfic serve --port 8080
+```
+
+Then open [http://localhost:8080](http://localhost:8080).
+
+### Listen address and access password
+
+By default, OpenFic listens on `127.0.0.1` only. To accept connections from your LAN or a server, pass `--host 0.0.0.0` and set `OPENFIC_AUTH_PASSWORD` to require a login password:
+
+```bash
+OPENFIC_AUTH_PASSWORD="your-strong-password" openfic serve --host 0.0.0.0 --port 8000
+```
+
+You can also pass `--auth-password`, though an environment variable is safer on shared hosts and servers because it stays out of shell history and process listings.
+
+### Custom data directory
+
+OpenFic writes data to `~/.openfic` by default. Set `OPENFIC_DATA_DIR` to store it elsewhere:
+
+Linux/macOS:
+
+```bash
+OPENFIC_DATA_DIR="$HOME/OpenFic/data" openfic serve
+```
+
+Windows (PowerShell):
+
+```powershell
+$env:OPENFIC_DATA_DIR = "$HOME\OpenFic\data"
+openfic serve
+```
+
+With `uvx`, set the variable before the command:
+
+```bash
+OPENFIC_DATA_DIR="$HOME/OpenFic/data" uvx --python 3.12 openfic@latest serve
+```
+
+## Updates
+
+### pip, Conda, and venv
+
+Activate the virtual environment and run:
+
+```bash
+pip install --upgrade openfic
+```
+
+### uv
+
+When using `@latest`, rerun the same command to pull the latest release:
+
+```bash
+uvx --python 3.12 openfic@latest serve
+```
+
+## Uninstall
+
+### pip or venv
+
+In the corresponding environment, run:
+
+```bash
+python -m pip uninstall openfic
+```
+
+If you no longer need the virtual environment, delete the `.venv` folder.
+
+### Conda
+
+```bash
+conda env remove -n openfic
+```
+
+### uv
+
+`uvx` does not install OpenFic into your Python environment, so there is nothing to uninstall. To reclaim disk space, see the [uv cache docs](https://docs.astral.sh/uv/concepts/cache/).
+
+<Warning>
+  Uninstalling the package or deleting the virtual environment does not delete projects or settings in `~/.openfic`. Remove the data directory manually if you no longer need them.
+</Warning>

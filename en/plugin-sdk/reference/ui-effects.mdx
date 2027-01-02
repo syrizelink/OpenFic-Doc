@@ -1,0 +1,78 @@
+---
+title: "UI Effects"
+---
+
+Declarative action commands can return a `UIActionResult` so the frontend runs permission-checked host methods in sequence (32 methods total). See [Declarative UI](/en/plugin-sdk/ui/declarative-ui) for concepts and usage.
+
+```json
+{
+  "effects": [
+    { "method": "editor.read" },
+    { "method": "ui.toast", "params": { "text": "Reading" }, "discardResult": true }
+  ],
+  "next": "handle_snapshot"
+}
+```
+
+## Batch rules
+
+- Each batch can include up to `16` effects. The host validates the whole batch before running any item.
+- One user interaction can run up to `4` batches in sequence (up to `3` `next` continuations).
+- When `next` is set, the results array is sent back to the same `action` command as `params["value"]` (`event: "change"`).
+- Setting `"discardResult": true` on an effect puts `null` in its slot in the results array.
+
+## Editor and selection
+
+| Method | Permission | Parameters | Return value |
+| :--- | :--- | :--- | :--- |
+| `editor.read` | `editor.read` | `summary?: boolean` | `EditorSnapshot` (or summary object) |
+| `editor.insert` | `editor.write` | `text: string` | Updated snapshot for chapters; `null` for notes |
+| `editor.replaceSelection` | `editor.write` | `text: string` | Updated snapshot (chapter editor only) |
+| `editor.setContent` | `editor.write` | `text: string` | Updated snapshot for chapters; `null` for notes |
+| `editor.setSelection` | `editor.write` | `from: number, to: number` | Updated snapshot (chapter editor only) |
+| `editor.focus` | `editor.write` | None | Updated snapshot (chapter editor only) |
+| `editor.save` | `editor.write` | None | `null` |
+| `editor.undo` | `editor.write` | None | Updated snapshot (chapter editor only) |
+| `editor.redo` | `editor.write` | None | Updated snapshot (chapter editor only) |
+| `selection.read` | `selection.read` | None | `SelectionSnapshot \| null` |
+
+`editor.setMode` is not in the declarative `effects` list. Call it from an Iframe with `OpenFic.call("host.editor.setMode", { mode })` instead. See [Editor operations](/en/plugin-sdk/workspace/editor-operations).
+
+## Chat integration
+
+| Method | Permission | Parameters | Return value |
+| :--- | :--- | :--- | :--- |
+| `assistant.fill` | `ui` | `text: string` | `null` |
+| `assistant.quote` | `ui` + `selection.read` | `prompt: string` (≤ `4000`), `position?: "end" \| "last-caret"` | `null` |
+
+## Interface and overlays
+
+| Method | Permission | Parameters | Return value |
+| :--- | :--- | :--- | :--- |
+| `ui.toast` | `ui` | `text: string` (truncated to `1000` characters) | `null` |
+| `ui.confirm` | `ui` | `text: string` | `boolean` |
+| `ui.copy` | `ui` | `text: string` | `null` |
+| `ui.download` | `ui` | `name?: string, text?: string, mime?: string` | `null` |
+| `ui.navigate` | `ui` | `path: string` (must start with a single `/`) | `null` |
+| `ui.openExternal` | `ui` | `url: string` (`https://`, `http://localhost`, or `http://127.0.0.1`) | `null` |
+| `ui.invalidate` | `ui` | `viewId?: string` | `null` |
+| `ui.context` | `ui` | None | `{ editor: EditorSnapshot \| null, pathname: string }` (`editor` is populated only if `editor.read` is also declared) |
+| `ui.tools` | `ui` | None | Response data from `GET /agent/tools` |
+| `ui.close` | `ui` | None | `null` (available inside host overlays only) |
+| `ui.openOverlay` | `ui` + `ui.overlay` | `viewId: string, anchor?: { x, y, width, height }` | `null` (`anchor` is required for `popover`) |
+| `ui.closeOverlay` | `ui` + `ui.overlay` | None | `null` |
+
+## Tab management
+
+All `tabs.*` methods require the `ui` permission. See [Tabs and navigation](/en/plugin-sdk/workspace/tabs-and-navigation) for protection rules and area differences:
+
+| Method | Parameters | Return value |
+| :--- | :--- | :--- |
+| `tabs.list` | `area?: "editor" \| "sidebar"` | `TabsSnapshot` or `TabAreaState` |
+| `tabs.open` | `area, kind, entityId?, title?, activate?` | `TabInfo` |
+| `tabs.activate` | `area, tabId` | `TabInfo` |
+| `tabs.close` | `area, tabId` | `{ closedIds, activeTabId }` |
+| `tabs.closeOthers` | `area, tabId` | `{ closedIds, activeTabId }` |
+| `tabs.closeAll` | `area` | `{ closedIds, activeTabId }` |
+| `tabs.reorder` | `area, activeId, overId` | `TabInfo[]` |
+| `tabs.setLocked` | `area, tabId, locked` | `TabInfo` (`editor` area only) |

@@ -1,0 +1,34 @@
+---
+title: "Web search"
+---
+
+When web search is turned on, the Agent can look up historical details, technical terms, or real-world places online and read public web pages.
+
+<Frame>
+  ![Web search settings panel](/images/screenshot/guide-web-search-settings.png)
+</Frame>
+
+## Setup steps
+
+Open **Settings** → **Web Search**:
+
+1. Turn on **Enable web search**. Turning it off only disables `web_search`; it does not disable `web_fetch`.
+2. Choose a **Search provider**. Enter an **API Key** if the provider requires one, or enter the **Instance URL** for `SearXNG`.
+3. Optionally set **Search result limit** (`1–20`, default `10`) and **Domain filter list** (comma-separated, for example `example.com, example.org`). This list is an **exclude list (blocklist)** that skips matching domains and their subdomains.
+4. Save, then confirm that the target agent has **Web Search** or **Read Web Page** enabled in **Settings** → **Agents**. Built-in **Build** and **Explore** have both enabled by default.
+
+### Supported providers
+
+OpenFic supports 12 search providers:
+
+- **No API key / self-hosted (4 providers, no API Key field shown)**:
+  - `DDGS` (switchable backends: `auto`, `duckduckgo`, `brave`, `wikipedia`, `yahoo`, `startpage`, `mojeek`, `grokipedia`)
+  - `Keenable`
+  - `You.com`
+  - `SearXNG` (requires your self-hosted instance URL)
+- **API key required (8 providers)**: `Brave`, `DeepSeek`, `Exa`, `Jina` (custom endpoint supported), `Perplexity`, `Serper`, `Tavily`, and `Zhipu AI` (selectable search engine).
+
+## Proxy and internal network access
+
+- **Trust proxy environment**: **On by default**. Uses environment variables such as `HTTP_PROXY` and `HTTPS_PROXY` for search and page-fetch requests. Turn it off only if you want OpenFic to ignore system proxy variables.
+- **Bypass SSRF protection**: By default, `web_fetch` blocks local and private network addresses. Turn this on only when the Agent needs to read trusted internal pages. Even when enabled, `web_fetch` only allows the default HTTP/HTTPS ports (`80` / `443`).

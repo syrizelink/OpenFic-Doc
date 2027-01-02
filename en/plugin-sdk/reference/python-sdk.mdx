@@ -1,0 +1,106 @@
+---
+title: "Python SDK"
+---
+
+A plugin backend entry registers extension points in `register(host)` and accesses host services through `PluginContext`. See [Lifecycle and context](/en/plugin-sdk/fundamentals/lifecycle-and-context) for runtime behavior and timeouts.
+
+## Entry exports
+
+| Function | Required | Signature | Notes |
+| :--- | :--- | :--- | :--- |
+| `register` | Yes | `def/async def register(host)` | Called when activating the plugin. Timeout: `15s`. |
+| `deactivate` | No | `def/async def deactivate()` | Called on deactivation, reload, or uninstall, after `on_dispose` callbacks. Timeout: `5s`. |
+
+## Registration
+
+| Method | Naming / range constraint | Required permission | Notes |
+| :--- | :--- | :--- | :--- |
+| `register_command(name, handler)` | `^[a-z][a-z0-9_.-]{0,79}$` | None | Supports sync `def` or `async def handler(context, params)`. |
+| `register_tool(name, description, schema, handler, *, category, display_name, access_level="write", icon=None, title=None, detail=None)` | `^[a-z][a-z0-9_]{0,39}$`; `schema` must be Draft 2020-12 `object` with no external `$ref` | `agent.tools` | Exposed as `plugin_<id>_<name>` (`-` replaced with `_`). |
+| `register_hook(event, handler, *, priority=0)` | `event` must be in `EVENTS` | `agent.hooks` (`editor.change` also requires `editor.read`) | Ascending `priority`; `async def handler(context, data, next)`. |
+| `register_graph(name, factory)` | `^[a-z][a-z0-9-]{0,39}$` | `agent.graph` | Full ID is `<plugin_id>/<name>`. `factory(context, model)` returns a Runnable with `ainvoke`. |
+| `register_interval(seconds, handler)` | `5 <= seconds <= 86400` | `timers` | Each tick runs with its own database session. Timeout: `60s`. |
+| `on_dispose(callback)` | Callable (sync or async) | None | Runs in LIFO order on deactivation. Timeout: `5s` per callback. |
+
+## PluginContext
+
+| Member | Required permission | Main methods / fields |
+| :--- | :--- | :--- |
+| `plugin_id` | None | Current plugin ID string. |
+| `settings` | None | Snapshot dict of current settings (including decrypted `secret` values). |
+| `runtime` | None | Read-only runtime metadata (keys starting with `_` and sensitive `model_config` keys are stripped). |
+| `require(capability)` | None | Raises `PermissionError` if the capability is not declared. |
+| `call(method, params=None)` | Depends on method | Invokes the same public `sdk_call` dispatcher used by the frontend bridge. |
+| `data` | `projects.read` / `project.entities.read` | `list_projects()`, `project_entities(project_id)`. |
+| `api` | `<resource>.read/write` | `request(method, path, *, json=None, query=None, form=None, files=None)`. |
+| `resource(name)` | Matching resource read/write permission | `list(project_id=None, **query)`, `get(id)`, `create(values, project_id=None)`, `update(id, values)`, `delete(id)`. |
+| `projects` / `chapters` / `notes` | Matching resource read/write permission | Shorthand properties for `resource(...)`. |
+| `assets` | `ui` | `read(name)`, returns `{ name, mime, base64 }` (limit: `3 MiB - 4 KiB`). |
+| `providers` | `credentials.read` | `get_credential(provider_id) -> str \| None`. OAuth providers are not supported. |
+| `storage` | `storage` | `get(key, default=None)`, `set(key, value)`, `delete(key)`, `keys(prefix="")`. |
+| `secrets` | `secrets` | Same API as `storage`, encrypted with Fernet at rest. |
+| `files` | `files` | `read(name)`, `write(name, text)`, `delete(name)`, `list(name="")`. |
+| `http` | `network` + `network_hosts` | `request(method, url, *, headers=None, json=None, body=None, form=None)`. |
+| `oauth` | `network` + `secrets` | `start(*, authorization_url, token_url, client_id, client_secret="", scopes, extra=None)`. |
+| `models` | `agent.models` | `create(model_id=None, **options)`, `complete(messages, model_id=None, **options)`, `invoke(model, messages)`. |
+| `agent` | Depends on method | `tools()` (sync, `agent.invoke`), `call_tool()` (`agent.invoke`), `start`/`send`/`cancel` (`agent.invoke` + `sessions.write`), `context_messages(messages, *, builtin=True)` (`agent.hooks` only). |
+| `emit(event, data)` | `events` | Broadcasts `plugin.<plugin_id>.<event>`. Payload limit: `256,000` bytes. |
+| `invalidate_ui(view_id=None)` | `ui` | Broadcasts `ui.invalidate`. |
+| `log(message, level="info")` | None | Writes to `.logs/<plugin_id>.jsonl`. Max length: `4,000` characters per entry. |
+
+## `sdk_call` method index
+
+`context.call(method, params)` and frontend `sdk.<method>` share the same dispatch table:
+
+| Method | Backend handler |
+| :--- | :--- |
+| `catalogue` | Returns `{ version, capabilities, slots, events, ui, openapi, operations }`. |
+| `ui.invalidate` | `context.invalidate_ui(params.get("viewId"))` |
+| `assets.read` | `context.assets.read(**params)` |
+| `api.request` | `context.api.request(**params)` |
+| `data.projects` | `context.data.list_projects()` |
+| `data.entities` | `context.data.project_entities(params["projectId"])` |
+| `storage.get/set/delete/keys` | Maps to `context.storage.*` |
+| `secrets.set/delete/keys` | Maps to `context.secrets.*`. `sdk_call` unconditionally rejects `secrets.get`; call `await context.secrets.get(...)` directly from Python. |
+| `files.read/write/delete/list` | Maps to `context.files.*` |
+| `http.request` | `context.http.request(**params)` |
+| `oauth.start` | `context.oauth.start(**params)` |
+| `models.complete` | `context.models.complete(**params)` |
+| `agent.tools` / `agent.start` / `agent.send` / `agent.cancel` | Maps to `context.agent.*` |
+| `events.emit` | `context.emit(params["event"], params.get("data", {}))` |
+| `hooks.preview` | Previews any hook except `usage.recorded` and `turn.settled` (requires `agent.hooks`). |
+| `workflow.providers` | Lists all workflow providers registered by enabled plugins (requires `agent.graph`). |
+| `workflow.select` | Binds or clears the current plugin's workflow for a project. Requires `agent.graph` + `projects.read`. Pass the short graph name as `provider`. |
+| `log` | `context.log(params["message"], params.get("level", "info"))` |
+
+## Host HTTP endpoints
+
+| Method and path | Description |
+| :--- | :--- |
+| `GET /api/v1/plugins` | Returns `api_version`, `sdk_version`, `slots`, and the installed plugin list. |
+| `PUT /api/v1/plugins/order` | Updates plugin load order. |
+| `GET /api/v1/plugins/catalogue` | Returns the full catalogue of permissions, slots, events, declarative UI components, and business routes. |
+| `POST /api/v1/plugins` | Installs a plugin from an uploaded ZIP (requires `trusted=true`). |
+| `POST /api/v1/plugins/repository` | Installs a plugin from a public GitHub repository or branch URL (requires `trusted=true`; accepts optional UUID `operation_id`). |
+| `PUT /api/v1/plugins/{plugin_id}/package` | Atomically updates a plugin package (requires `trusted=true`; accepts optional UUID `operation_id`). |
+| `GET /api/v1/plugins/{plugin_id}/package` | Exports an installed plugin as a ZIP archive. |
+| `PATCH /api/v1/plugins/{plugin_id}/enabled` | Enables or disables a plugin. |
+| `POST /api/v1/plugins/{plugin_id}/reload` | Re-validates and hot-reloads a plugin. |
+| `PUT /api/v1/plugins/{plugin_id}/settings` | Validates and saves plugin settings (emits `ui.invalidate`). |
+| `GET /api/v1/plugins/{plugin_id}/logs` | Queries logs (supports `minutes` `1..1440` and `limit` `1..1000`). |
+| `GET /api/v1/plugins/{plugin_id}/logs/download` | Downloads logs as a plain-text `.log` file. |
+| `DELETE /api/v1/plugins/{plugin_id}/logs` | Clears plugin logs. |
+| `DELETE /api/v1/plugins/{plugin_id}` | Uninstalls a plugin and removes `.data/<plugin_id>`. |
+| `POST /api/v1/plugins/{plugin_id}/rpc` | Calls a plugin command or `sdk.*` method. |
+| `POST /api/v1/plugins/{plugin_id}/views/{view_id}` | Requests an Iframe view ticket and returns the load URL. |
+| `POST /api/v1/plugins/{plugin_id}/views/{view_id}/{operation}` | Declarative view `render`, `action`, and `status` endpoints. |
+| `GET /api/v1/plugins/{plugin_id}/icon` | Returns the root icon or a view icon (`view_id` query parameter). |
+| `GET /api/v1/plugins/{plugin_id}/detail` | Returns the `detail` Markdown file. |
+| `GET /api/v1/plugins/{plugin_id}/detail-images/{filename}` | Returns local images referenced by the detail document. |
+| `GET /api/v1/plugins/{plugin_id}/assets/{filename}` | Returns a public asset file. |
+| `GET /api/v1/plugins/{plugin_id}/status-icon` | Returns a status bar `asset` icon (`path` query parameter). |
+| `POST /api/v1/plugins/events/dispatch` | Dispatches debounced `editor.change` events from the frontend. |
+| `GET /api/v1/plugins/sdk.js` / `sdk.d.ts` | Returns the frontend SDK script and TypeScript declarations. |
+| `GET /plugin-assets/{ticket}/sdk.js` | Returns the ticket-scoped Iframe SDK script. |
+| `GET /plugin-assets/{ticket}/{plugin_id}/assets/{filename}` | Loads Iframe pages and public assets within the ticket scope. |
+| `GET /plugin-oauth/callback` | Plugin OAuth 2.0 PKCE callback endpoint. |

@@ -1,0 +1,93 @@
+---
+title: "Tab management"
+---
+
+With the `ui` permission, your plugin can inspect and manage tabs in both the main editor area and the right sidebar using `tabs.*`, and navigate or inspect the active route using `ui.navigate`, `ui.openExternal`, and `ui.context`.
+
+## Tab areas
+
+OpenFic splits tabs into two areas, `editor` and `sidebar`. Each page exposes a specific set of `supportedKinds`:
+
+| Area | Page | Supported `kind` values | `setLocked` | Extra fields |
+| :--- | :--- | :--- | :--- | :--- |
+| `editor` | Writing workspace (desktop, outside chapter read-only mode) | `chapter`, `note` | Supported | `locked` |
+| `editor` | **Characters** page | `character` | Supported | `locked` |
+| `editor` | **World Book** page | `world_info_entry` | Supported | `locked` |
+| `sidebar` | Desktop right sidebar | `agent`, `chapter`, `note`, `character`, `world_info_entry` | Unsupported | `isOpen`, `taskId`, `running` |
+
+The writing workspace `editor` tab host is unavailable on mobile and in chapter read-only mode. When you call `open` or `activate` on `sidebar` with `activate !== false`, the host automatically expands the right sidebar.
+
+## tabs.* method reference
+
+| Method | Parameters | Return value | Notes |
+| :--- | :--- | :--- | :--- |
+| `tabs.list` | `area?` | `TabsSnapshot` or `TabAreaState` | Without `area`, returns a snapshot of both areas (with `available: false` when unavailable). Passing an unavailable `area` throws an error. |
+| `tabs.open` | `area`, `kind`, `entityId?`, `title?`, `activate?` | `TabInfo` | Opens or reuses a tab. When `kind === "agent"`, omit `entityId` (passing it is forbidden); each call opens a new tab. All other kinds require `entityId`. `title` accepts up to `200` characters. |
+| `tabs.activate` | `area`, `tabId` | `TabInfo` | Activates an existing tab. |
+| `tabs.close` | `area`, `tabId` | `{ closedIds, activeTabId }` | Closes the specified tab. |
+| `tabs.closeOthers` | `area`, `tabId` | `{ closedIds, activeTabId }` | Closes all other closable tabs in the same area. |
+| `tabs.closeAll` | `area` | `{ closedIds, activeTabId }` | Closes all closable tabs in the area. |
+| `tabs.reorder` | `area`, `activeId`, `overId` | `TabInfo[]` | Moves the `activeId` tab to the position of `overId`. |
+| `tabs.setLocked` | `area`, `tabId`, `locked` | `TabInfo` | Locks or unlocks a tab in the `editor` area. |
+
+### Guards and validation rules
+
+- **Project and host consistency**: When an action starts, the host records the active project ID and tab host instance. If the user switches projects, leaves the workspace, or navigates to a different page within the same project while the action runs, the call throws `Tab host project changed since this action started` or `Tab host changed since this action started`.
+- **Entity ownership check**: Opening a `chapter`, `note`, `character`, or `world_info_entry` checks that the entity exists in the current project and throws otherwise.
+- **Locked tab protection**: In the `editor` area, calling `close` on a locked tab throws an error. `closeOthers` and `closeAll` skip locked tabs and return only the IDs actually closed. Opening a new tab fails if the tab limit is reached and every existing tab is locked.
+- **Running session protection**: In the `sidebar` area, an `agent` tab cannot be closed while it is running or still loading its status.
+
+## Navigation and page context
+
+| Method | Behavior and limits |
+| :--- | :--- |
+| `ui.navigate(path)` | Navigates to an internal app path. Must start with a single `/`; `//` and backslashes `\` are rejected. |
+| `ui.openExternal(url)` | Opens an external link in a new tab. Allows only `https://`, `http://localhost`, or `http://127.0.0.1` (`http://[::1]` is not allowed). |
+| `ui.context()` | Returns `{ editor, pathname }`. Populates `editor` only if your plugin also declares `editor.read`; otherwise returns `null`. |
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const snapshot = await OpenFic.tabs.list();
+    if (snapshot.areas.editor.available && snapshot.projectId) {
+      const tree = (await OpenFic.chapters.list(snapshot.projectId)) as {
+        volumes: { chapters: { id: string; title: string }[] }[];
+      };
+      const chapters = tree.volumes.flatMap((v) => v.chapters);
+      if (chapters.length > 0) {
+        const tab = await OpenFic.tabs.open({
+          area: "editor",
+          kind: "chapter",
+          entityId: chapters[0].id,
+          activate: true,
+        });
+        await OpenFic.tabs.setLocked("editor", tab.id, true);
+      }
+    }
+    ```
+  </Tab>
+
+  <Tab title="Declarative effects">
+    ```python main.py
+    async def open_in_sidebar(context, params):
+        character_id = params["value"]["id"]
+        return {
+            "effects": [
+                {
+                    "method": "tabs.open",
+                    "params": {
+                        "area": "sidebar",
+                        "kind": "character",
+                        "entityId": character_id,
+                        "activate": True,
+                    },
+                }
+            ]
+        }
+    ```
+  </Tab>
+</Tabs>

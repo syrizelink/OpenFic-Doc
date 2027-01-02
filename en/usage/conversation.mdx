@@ -1,0 +1,44 @@
+---
+title: "Conversation"
+---
+
+Use the right sidebar to collaborate with the Agent. Once authorized, it can search, read, and edit chapters, notes, characters, and world book entries in the current project.
+
+## Choosing a primary agent: Build and Plan
+
+Before sending a message, pick a primary agent from the bottom-left corner of the input box:
+
+| Primary agent | Role | Best suited for |
+| :--- | :--- | :--- |
+| **Build** | General execution | Continuing scenes, local polishing, filling gaps, creating or editing characters and settings |
+| **Plan** | Structured planning | Outlining steps first, then delegating research, drafting, and review to subagents |
+
+You can also create or edit custom agents in [Agents](/en/feature/agent).
+
+## Mentioning content with `@` and invoking skills or quick prompts with `/`
+
+Instead of pasting large chunks of background text, pull material directly into context with `@` or `/`:
+
+- **`@` project mentions**: type `@` to search and insert chapters, volumes, notes, note categories, characters, or world book entries.
+- **`/` skills and quick prompts**: type `/` at the start of a line or after a space to insert a saved [quick prompt](/en/customization/rules-and-prompts) or a globally enabled [skill](/en/feature/skill).
+- **Input bar `+` menu**: click `+` at the bottom-left of the input box. Top items cover **Images**, **Files**, **Skills**, and **Content**. Below them, the menu lists up to 5 frequently used skills, chapters, notes, world book entries, and quick prompts (use `@` to reference volumes, note categories, and characters).
+
+<Frame>
+  ![Typing @ in the chat input to search and reference chapters and settings](/images/screenshot/guide-conversation-mentions.png)
+</Frame>
+
+## Adding image and file attachments
+
+Drag and drop files, paste from your clipboard, or use the `+` menu in the input bar. Each message supports up to `20` attachments total (images and files combined):
+
+- **Images**: `PNG`, `JPEG`, and `WebP`, up to `10 MB` each (requires the selected model to support image input).
+- **Files**: up to `10 MB` each, covering common text, code, and document formats (such as `txt`, `md`, `pdf`, `docx`, `xlsx`, `pptx`, `csv`, `json`, `yaml`, `epub`, and `html`; audio files are not supported). The Agent reads them through its attachment tools.
+
+## Responding to questions and tool approvals
+
+During a run, the Agent may pause and wait for your confirmation in two situations:
+
+- **Question card**: when the active primary agent has the **Ask** capability enabled, it shows multiple-choice questions whenever it needs clarification. Pick an option or select **Type your own answer** to add details.
+- **Tool approval card**: when the Agent tries to call a tool whose policy is set to **Ask** (such as editing a chapter or deleting an entry), an approval card appears. Click **Run** to approve it, or **Deny** to cancel the call.
+
+The **Auto-approve tools** shield icon at the bottom-right of the input toolbar toggles global approval bypass. **This switch is global**: turning it on affects all sessions until you turn it off manually. For per-tool-category control, configure policies in **Settings** → **Tool Permissions** (see [Agents](/en/feature/agent#tool-permission-policies)).

@@ -1,0 +1,150 @@
+---
+title: "Declarative UI"
+---
+
+Declarative UI lets a plugin return a JSON document tree from Python. OpenFic renders it with built-in [Radix Themes](https://www.radix-ui.com/themes/docs/overview/getting-started) and project components, so views, status bars, toolbars, menus, and most dialogs need no frontend build step.
+
+## Render and action protocol
+
+All declarative views require the `ui` capability and `"renderer": "declarative"` in `plugin.json`.
+
+### Render requests and document shape
+
+When opening or refreshing a view, the frontend posts `{ context, columns }` to `POST /api/v1/plugins/{plugin_id}/views/{view_id}/render` (extra fields are rejected). The backend route injects `viewId` from the path and `slot` from the manifest into `params` for your Python command:
+
+| Parameter | Description |
+| :--- | :--- |
+| `viewId` | Current view ID injected by the backend. |
+| `slot` | Target slot name injected by the backend. |
+| `columns` | Estimated container width in columns, from `20` to `240` (default `100`). |
+| `context` | Runtime context containing `pluginId`, `projectId`, `language`, `theme`, `settings`, `capabilities`, `slot`, and `sdkVersion`. |
+
+Render commands return a `UIDocument` object capped at `1 MiB`, nesting depth `32`, and `4,096` total nodes:
+
+- **Single-tree mode** (standard): `{"tree": <UINode>, "css"?: "...", "state"?: {...}, "localActions"?: {...}}`.
+- **Multi-surface mode**: `{"trees": [{"component": "View" | "AbovePrompt" | "Pane" | "Spinner", "requestId"?: "...", "tree": <UINode>}], "panes"?: [...], "commands"?: [...]}`. Limits are `60` surfaces, `60` `panes`, and `100` `commands`. `panes` accept `id`, `title`, `focus`, and `closeOnEscape`. `commands` (`{ name }`) render only in non-embedded, non-full-page views and can bind `local.*` actions.
+
+### Action requests
+
+When users click buttons, type text, or trigger local commands, the frontend posts a `UIEventRequest` to `POST /api/v1/plugins/{plugin_id}/views/{view_id}/action`. Each view runs a serial action queue holding up to `32` pending actions:
+
+| Event | Description |
+| :--- | :--- |
+| `press` | Button, menu item, toolbar, or status bar click. |
+| `input` | Input value change. |
+| `submit` | Form submit or Enter confirmation. |
+| `select` | Changes on selects, segmented controls, `Slider`, `Tabs.Root`, `RadioGroup.Root`, `RadioCards.Root`, `CheckboxGroup.Root`, `CheckboxCards.Root`, and project selectors. |
+| `change` | Switch, checkbox, and slider changes, plus `next` continuations from `effects`. |
+| `command` | Triggers a command palette action declared in the document. |
+| `close` | Closes an overlay or panel. |
+
+## Component system
+
+Declarative UI includes **122 Radix Themes nodes** and **13 project components**, plus aliases such as `Markdown` and `Input`. Query the running server for the full list, prop schemas, capability requirements, and Lucide icon names:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/plugins/catalogue
+```
+
+### Name resolution rules
+
+- Unprefixed names **resolve to project components first**. For example, `Select` resolves to `Project.LabeledSelect`, `Spinner` to `Project.Spinner`, and `Tooltip` to `Project.InfoTooltip`.
+- Use `Radix.*` or `Project.*` prefixes to pick explicitly, such as `Radix.Select.Root`, `Project.ModelIdSelect`, or `Project.ProjectSelectField`.
+- `Svg`, `Client`, and arbitrary external `Image` tags are unsupported. Display images with the allowlisted `Image` / `Project.Image` component using a relative `asset` path (supports `png`, `jpeg`, `webp`, `gif`, and `avif`; no `.svg`; max `3 MiB - 4 KiB`).
+- The `Markdown` alias maps to `Radix.Code` rendered inside `<pre><Code>`, not a rich-text Markdown renderer.
+- Extra capabilities apply to specific project components: `Image` requires `ui`, `FloatingPanel` requires `ui.overlay`, `ModelIdSelect` requires `models.read`, and `ProjectSelectField` and `ProjectGridSelector` require `projects.read`.
+
+### Compound components and prop constraints
+
+- Subparts of these 14 Radix families must be nested inside their matching `*.Root` node, or validation rejects the render: `Select`, `Tabs`, `Dialog`, `AlertDialog`, `Popover`, `HoverCard`, `DropdownMenu`, `ContextMenu`, `RadioGroup`, `RadioCards`, `CheckboxGroup`, `CheckboxCards`, `SegmentedControl`, and `TextField`.
+- When `asChild: true` is set, `children` must be a single component object.
+- `aria-` and `data-` DOM attributes are supported when their values are scalars or state bindings.
+- Layout props marked `responsive` accept breakpoint objects with `initial`, `xs`, `sm`, `md`, `lg`, and `xl`.
+- Render icons via `Icon` or `LucideIcon` with a required `name` (such as `"Target"` or `"BookOpen"`), plus optional `size`, `color`, `strokeWidth`, and `absoluteStrokeWidth`. `Select.Item` `value` cannot be empty.
+- For `hotkey`, `autoFocus`, or `css` rules, see [Scoped CSS](/en/plugin-sdk/ui/scoped-css-and-devtools).
+
+## Local state and actions
+
+For client-only interactions like toggling sections, switching tabs, or counters, declare `state` and `localActions` in `UIDocument` (up to `64` entries each). State keys must match `^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$`, and local action names must match `^local\.[a-zA-Z0-9_.-]{1,80}$`.
+
+| Syntax | Description |
+| :--- | :--- |
+| `state.<name>` | Defines `{ "initial": <JSON>, "persist"?: true }`. When `persist` is `true`, values are saved in browser `localStorage`, scoped per plugin and view. |
+| `localActions["local.<name>"]` | Contains `1` to `16` ops: `toggle` requires a boolean `initial`; `cycle` requires a non-negative integer `initial` and wraps modulo `count` (`1..200`); `set` accepts a fixed `value` or `"fromEvent": true` matching the type of `initial` (max `65,536` chars, depth `< 16`, array length `<= 200`, object keys `<= 128`). |
+| `{"$state": "<name>"}` | Binds a prop or text node to a state value. Event props cannot use state bindings; text bindings render only `string` or `number`. |
+| `{"$state": "<name>", "$map": [...]}` | Maps a non-negative integer state index into an array of up to `200` items. |
+| `"when": {"state": "<name>", "equals"?: <scalar>}` | Shows or hides a node based on state. Omitting `equals` checks strict equality with boolean `true` (non-boolean truthy values like `"abc"` or `1` hide the node). |
+| `{"action": "...", "value": ..., "changedOnly"?: true}` | Object form for event props. `changedOnly: true` works only when `value` is directly `{"$state": "<name>"}` and skips dispatch when state equals `initial`. |
+
+```python main.py
+def render(context, params):
+    return {
+        "state": {
+            "expanded": {"initial": False, "persist": True},
+            "mode": {"initial": 0},
+        },
+        "localActions": {
+            "local.toggle_detail": [{"op": "toggle", "state": "expanded"}],
+            "local.next_mode": [{"op": "cycle", "state": "mode", "count": 2}],
+        },
+        "tree": {
+            "type": "Card",
+            "props": {"size": "2"},
+            "children": [
+                {
+                    "type": "Flex",
+                    "props": {"gap": "2", "align": "center"},
+                    "children": [
+                        {
+                            "type": "Button",
+                            "props": {"onPress": "local.toggle_detail"},
+                            "children": "Show details",
+                        },
+                        {
+                            "type": "Button",
+                            "props": {"variant": "soft", "onPress": "local.next_mode"},
+                            "children": {
+                                "$state": "mode",
+                                "$map": ["By word count", "By chapter count"],
+                            },
+                        },
+                    ],
+                },
+                {
+                    "type": "Text",
+                    "when": {"state": "expanded", "equals": True},
+                    "props": {"size": "2", "color": "gray"},
+                    "children": "Stats refresh automatically after a chapter is saved.",
+                },
+            ],
+        },
+    }
+```
+
+## Effects and chained continuations
+
+Backend action commands cannot access the browser editor or tabs directly. Return `UIActionResult` with `effects` to delegate capability-checked operations to the frontend:
+
+- Each batch accepts up to `16` `effects`, validated before execution.
+- When `next` is set, the host executes the batch in order and calls the same `action` command again with the results array in `value` (`event: "change"`).
+- A single interaction allows up to `4` batches (at most `3` `next` continuations). Set `"discardResult": true` when a step's return value is unused.
+
+OpenFic supports **32** `effect` methods across 7 groups: editor read/write (`editor.*`, excluding `editor.setMode`), selection and quoting (`selection.read`, `assistant.quote`, where `assistant.quote` requires both `ui` and `selection.read`), chat integration (`assistant.fill`), UI and feedback (`ui.*`), overlay control (`ui.openOverlay`, `ui.closeOverlay`, requiring `ui` + `ui.overlay`), and tab management (`tabs.*`). See [UI Effects](/en/plugin-sdk/reference/ui-effects) for full signatures and permissions.
+
+```python
+async def action(context, params):
+    if params["id"] == "copy_title":
+        return {
+            "effects": [{"method": "editor.read"}],
+            "next": "write_clipboard",
+        }
+    if params["id"] == "write_clipboard":
+        snapshot = (params.get("value") or [None])[0] or {}
+        title = snapshot.get("title") or "Untitled"
+        return {
+            "effects": [
+                {"method": "ui.copy", "params": {"text": title}},
+                {"method": "ui.toast", "params": {"text": f"Copied title: {title}"}},
+            ]
+        }
+```

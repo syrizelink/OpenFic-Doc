@@ -1,0 +1,92 @@
+---
+title: "Custom workflows"
+---
+
+Declaring `agent.graph` lets a plugin register custom LangGraph workflow graphs with `host.register_graph(name, factory)`. Projects can then select a plugin workflow to replace the default flow.
+
+## Register a workflow factory
+
+```python
+host.register_graph("outline-review", build_graph)
+```
+
+- `name` must match `^[a-z][a-z0-9-]{0,39}$` and be unique within the plugin.
+- The external full ID is `<plugin_id>/<name>`.
+- `factory(context, model)` can be synchronous or asynchronous and must return an async Runnable with an `ainvoke` method (usually a compiled LangGraph `StateGraph`).
+
+### Execution contract
+
+When the host's `primary_node` invokes a custom graph, keep these constraints in mind:
+
+- `state["active_agent"]` is `None`, and `api_key` is stripped from `model_config`. Use the `model` passed into your factory (an unbound `BaseChatModel`) inside graph nodes instead of calling `context.models.create()` without `model_id`.
+- The host discards the return value of `custom_graph.ainvoke(...)`. Streaming output and message persistence depend on LangGraph v2 `astream_events` emitted by model or tool calls inside your nodes.
+- Define your `StateGraph` state with a `TypedDict` that uses a message reducer such as `add_messages`. Do not use `StateGraph(dict)`, or returning `{"messages": [reply]}` will overwrite previous messages and state fields.
+
+## List and switch project workflows
+
+OpenFic stores each project's selected workflow in `.workflows.json` at the plugin root directory. Use these SDK methods to inspect and switch it:
+
+| Method | Required permissions | Parameters | Description |
+| :--- | :--- | :--- | :--- |
+| `workflow.providers` | `agent.graph` | None | Returns all workflows registered by enabled plugins: `[{ "id": "<plugin>/<name>", "plugin": "<display name>" }]`. |
+| `workflow.select` | `agent.graph` + `projects.read` | `projectId`, `provider` | Switches the workflow for a project. Pass the **short graph name within the current plugin** as `provider` (for example, `"outline-review"` without `<plugin_id>/`), or pass `null` / `None` to restore the default built-in workflow. Returns `{"provider": "<plugin_id>/<provider>"}` or `{"provider": null}`. |
+
+Frontend `window.OpenFic.workflow` only wraps `select`. Call `OpenFic.call("sdk.workflow.providers")` to list providers.
+
+<Tabs>
+  <Tab title="Python backend">
+    ```python
+    providers = await context.call("workflow.providers")
+    await context.call(
+        "workflow.select",
+        {"projectId": project_id, "provider": "outline-review"},
+    )
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts
+    await window.OpenFic.workflow.select(projectId, "outline-review");
+    // Restore the default workflow
+    await window.OpenFic.workflow.select(projectId, null);
+    ```
+  </Tab>
+</Tabs>
+
+## Minimal example
+
+This factory builds a single-node `StateGraph` and reuses the host's context assembly and retry logic:
+
+```python main.py
+from typing import Annotated, TypedDict
+
+from langchain_core.messages import BaseMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+
+
+class WorkflowState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+    iteration_count: int
+    is_done: bool
+    final_output: str | None
+
+
+def build_graph(context, model):
+    async def respond(state: WorkflowState):
+        messages = await context.agent.context_messages(state["messages"])
+        reply = await context.models.invoke(model, messages)
+        return {"messages": [reply], "is_done": True}
+
+    graph = StateGraph(WorkflowState)
+    graph.add_node("respond", respond)
+    graph.add_edge(START, "respond")
+    graph.add_edge("respond", END)
+    return graph.compile()
+
+
+def register(host):
+    host.register_graph("simple-react", build_graph)
+```
+
+The matching `plugin.json` must include `"agent.graph"`, `"agent.hooks"`, and `"agent.models"` (`context.agent.context_messages` needs only `agent.hooks`, not `agent.invoke`; add `"projects.read"` if you also switch project bindings).

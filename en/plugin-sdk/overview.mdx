@@ -1,0 +1,99 @@
+---
+title: "Overview"
+sidebarTitle: "Overview"
+---
+
+![Desk Box Clip 20270102 152143 8e073e](/images/DeskBox_Clip_20270102_152143_8e073e.png "Desk Box Clip 20270102 152143 8e073e")
+
+The OpenFic plugin system lets you extend the app without modifying core source code. Plugins can add UI views, run editor actions, read and write app data, persist local state, make restricted HTTP requests, and extend the [Agent](/en/feature/agent).
+
+## What plugins can do
+
+A plugin starts with a `plugin.json` manifest plus an optional Python entry point and static assets. With those files, a plugin can combine the following capabilities:
+
+- **UI extensions**: Add views or buttons to the left extensions sidebar, settings, editor toolbar, status bar, selection menu, and item context menus. You can also open dialogs or popovers.
+- **Editor and tabs**: Read or update the active chapter or note, inspect the current selection, manage editor and sidebar tabs, and populate or quote text into the Agent input box.
+- **Business data**: Read and write 26 resource types through the data gateway, including projects, volumes, chapters, notes, characters, worldbooks, rules, and skills. Writes respect collaborative editing locks and refresh the workspace UI.
+- **Storage and external services**: Use isolated key-value storage, encrypted secret storage, and a dedicated file directory. Once you declare a host allowlist, plugins can also make restricted HTTPS requests or run OAuth 2.0 PKCE flows.
+- **Agent extensions**: Register [custom tools](/en/plugin-sdk/agent/custom-tools), intercept or transform [runtime hooks](/en/plugin-sdk/agent/runtime-hooks), call configured language models, or register [custom workflow graphs](/en/plugin-sdk/agent/custom-workflows) per project.
+
+## Architecture
+
+Plugins run inside a host-managed environment and never hold a raw database session. The host validates every data request, UI call, and outbound network call.
+
+<Frame>
+  ![OpenFic plugin system runtime architecture](/images/plugin-sdk/architecture.png)
+</Frame>
+
+| Component | Role |
+| :--- | :--- |
+| `PluginHost` | Handles discovery, manifest validation, installation and rollback, enable/disable, reload, logs, and scheduled intervals. See [Lifecycle and context](/en/plugin-sdk/fundamentals/lifecycle-and-context). |
+| `PluginContext` | Created per command, hook, or tool call. Provides scoped configuration and data access and enforces capability checks. |
+| `BusinessAPI` | Forwards plugin data calls to internal FastAPI endpoints. See [Business API](/en/plugin-sdk/data-and-services/business-api). After a write commits, it syncs collaborative editor state and broadcasts [`data.changed`](/en/plugin-sdk/fundamentals/events-and-sync). |
+| Frontend host | Renders [declarative UI](/en/plugin-sdk/ui/declarative-ui) or [sandboxed Iframe views](/en/plugin-sdk/ui/iframe-and-sdk), and exposes editor, selection, tab, overlay, and toast APIs to plugins. |
+
+## Two UI modes
+
+Plugins support **declarative UI** and **Iframe views**. A single plugin can mix both modes.
+
+| Aspect | Declarative UI | Iframe view |
+| :--- | :--- | :--- |
+| **Best for** | Forms, stat cards, toolbar buttons, status bar items, context menus, and settings pages | Canvases, relationship graphs, rich custom editors, or existing web apps |
+| **Where code runs** | Backend Python commands | Sandboxed browser Iframe |
+| **Components and styling** | Uses built-in [Radix Themes](https://www.radix-ui.com/themes/docs/overview/getting-started) and OpenFic components; matches light and dark themes automatically | Your own HTML, CSS, and JavaScript |
+| **Scoped CSS** | Supports `UIDocument.css`, compiled by PostCSS and scoped to the view and its portals. See [Scoped CSS](/en/plugin-sdk/ui/scoped-css-and-devtools) | Isolated document scope |
+| **Communication** | Backend returns a serialized JSON tree; interactions call back into Python or run `local.*` actions, and `effects` invoke host APIs | The host injects `sdk.js` into HTML `<head>`; the page talks to the host through `window.OpenFic` |
+| **Isolation** | Component allowlist and prop validation; no plugin frontend script runs in the host page | `sandbox="allow-scripts"` with CSP `connect-src 'none'`; all calls go through the SDK bridge |
+| **Frontend build** | Not required | Optional for plain pages; required when using a frontend framework outputting to `resources` |
+
+<Tip>
+  Prefer declarative UI for panels, toolbars, status bar items, menus, and settings pages. It only requires Python. Choose an Iframe view when you need custom DOM access, a canvas, or an existing frontend app.
+</Tip>
+
+## UI slots
+
+OpenFic exposes 13 UI slots across the application:
+
+| Area | Slot | Supported modes | Purpose |
+| :--- | :--- | :--- | :--- |
+| Extensions and settings | `sidebar.extensions` | Declarative / Iframe | Plugin page opened from the left extensions sidebar |
+| | `settings` | Declarative / Iframe | Plugin page inside **Settings** |
+| App overlays | `app.overlay` | Declarative / Iframe | Dialogs, popovers, or headless background views |
+| Editor and status bar | `editor.toolbar` | Declarative | Buttons in the chapter and note editor toolbar |
+| | `statusbar` | Backend status command | Application bottom status bar |
+| | `editor.statusbar` | Backend status command | Editor bottom status bar |
+| Selection and context menus | `menu.selection` | Declarative | Text selection or context menu in chapters, notes, characters, worldbooks, Agent messages, and the Agent input box |
+| | `menu.chapter` | Declarative | Chapter list context menu |
+| | `menu.volume` | Declarative | Volume list context menu |
+| | `menu.note` | Declarative | Note list context menu |
+| | `menu.note-category` | Declarative | Note category context menu |
+| | `menu.character` | Declarative | Character list context menu |
+| | `menu.world-info-entry` | Declarative | World book entry context menu |
+
+For exact `presentation`, `icon`, and capability rules per slot, see [Manifest and capabilities](/en/plugin-sdk/fundamentals/manifest-and-capabilities#views-and-slots). The `statusbar` and `editor.statusbar` slots forbid `entry` and always render via a backend `status` command without mounting an Iframe.
+
+## Permissions and security
+
+- Plugins must declare required permissions under `capabilities` in `plugin.json`. Outbound HTTP access also requires `network_hosts`. Calls outside declared capabilities fail at check time or runtime.
+- Only files and directories listed in `resources` can be read by the browser or `assets.read`. You cannot expose `entry`, `plugin.json`, or `plugin.dev.json`.
+- Installing or updating a plugin requires user trust confirmation. Upgrades extract and validate in a staging directory before atomically replacing the old directory; if activation fails, the host restores the previous version.
+- Settings marked `secret: true` and values in `secrets` are encrypted with Fernet. The `sdk_call` bridge unconditionally rejects `secrets.get`, and reload error logs redact common secret fields and `Bearer` tokens.
+
+## Next steps
+
+<Columns cols={2}>
+  <Card
+    title="Quickstart"
+    icon="rocket"
+    href="/en/plugin-sdk/getting-started/quickstart"
+  >
+    Build the `writing-tracker` sample plugin, then check, pack, and install it.
+  </Card>
+  <Card
+    title="Manifest and capabilities"
+    icon="shield-halved"
+    href="/en/plugin-sdk/fundamentals/manifest-and-capabilities"
+  >
+    Review `plugin.json` fields, slot constraints, and capability permissions.
+  </Card>
+</Columns>

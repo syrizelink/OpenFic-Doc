@@ -1,0 +1,107 @@
+---
+title: "Editor operations"
+---
+
+Use the `editor.*` and `selection.read` APIs to read or modify the currently open chapter or note, or to read a text selection snapshot from a selection menu context. Declarative views invoke them through `effects`. Iframe views use `window.OpenFic.editor`, `window.OpenFic.selection`, or `window.OpenFic.call`.
+
+## Read the editor snapshot
+
+Calling `editor.read` requires the `editor.read` permission. If no chapter or note editor is open in the workspace, the host throws `No editor is currently open`.
+
+### EditorSnapshot fields
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `kind` | `"chapter" \| "note"` | Type of the active editor. |
+| `id` | `string` | Chapter or note ID. |
+| `projectId` | `string` | ID of the owning project. |
+| `title` | `string` | Document title. |
+| `content` | `string` | Current body text. Replaced with `contentLength` when `summary: true` is passed. |
+| `selection` | `object` | Contains `from` and `to` offsets, `text`, 1-based `start` and `end` `{ line, column }` coordinates, and `characterCount` (counted by Unicode code points). |
+| `locked` | `boolean` | For chapters: true during Agent lock, collaboration errors, or collaboration read-only mode. For notes: true during Agent lock, manual user lock, or `read` mode. |
+| `mode` | `"edit" \| "source" \| "read"` | Returned only for note editors. Current Markdown editing mode. |
+
+When you only need metadata without transferring the full body, pass `{"summary": true}` through declarative `effects` or `OpenFic.call("host.editor.read", { summary: true })`. The response omits `content`, includes `contentLength`, and truncates `selection.text` to the first `1,000` characters. The `window.OpenFic.editor.read()` shorthand does not forward arguments.
+
+## Editing and control methods
+
+All mutating operations require the `editor.write` permission. While the editor is locked by the Agent, every operation except `editor.setMode` is rejected. Support differs between chapter and note editors:
+
+| Method | Parameters | Chapter editor | Note editor | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `editor.read` | `summary?` | Supported | Supported | Reads the current snapshot or summary (requires `editor.read`). |
+| `editor.insert` | `text` | Supported | Supported | Inserts text at the cursor. Chapter editors convert newlines into HTML paragraphs; note editors append or insert Markdown. |
+| `editor.replaceSelection` | `text` | Supported | Unsupported | Replaces the selected text. |
+| `editor.setContent` | `text` | Supported | Supported | Replaces the full document content, subject to the editor length limit. |
+| `editor.setSelection` | `from`, `to` | Supported | Unsupported | Sets the ProseMirror document selection offsets. |
+| `editor.focus` | None | Supported | Unsupported | Focuses the editor. |
+| `editor.save` | None | Supported | Supported | Triggers an immediate save. |
+| `editor.undo` / `editor.redo` | None | Supported | Unsupported | Undoes or redoes the last change. |
+| `editor.setMode` | `mode` | Unsupported | Supported | Switches the note editing mode (`"edit"`, `"source"`, or `"read"`). Allowed even while locked. **Not** exposed in declarative `effects` or `OpenFic.editor`; call `OpenFic.call("host.editor.setMode", { mode })` instead. |
+
+<Note>
+  Mutating commands on chapter editors return the updated `EditorSnapshot` (`save` returns `null`). On note editors, all editing commands return `null`. In chapter editors, `insert` and `replaceSelection` both delegate to `insertContent`, so passing an empty string `""` does not delete the selection. Check `locked` and `mode` with `editor.read` before running edits.
+</Note>
+
+### Editor events
+
+If your plugin declares `editor.read`, the frontend host dispatches `editor.open`, `editor.selection`, and `editor.close` events to it. Currently only chapter editors dispatch `editor.change`; note editors do not. To intercept and rewrite edits on the backend, register an `editor.change` hook instead. See [Event system](/en/plugin-sdk/fundamentals/events-and-sync#editor-change-hook).
+
+## Read cross-region selections
+
+Registering a [`menu.selection`](/en/plugin-sdk/ui/slots-and-overlays#selection-menu) view or calling `selection.read` requires the `selection.read` permission. `OpenFic.selection.read()` does not grab a live DOM selection. It returns `selectionContext ?? null` from the current action context: calling it directly from `sidebar.extensions`, `settings`, `editor.toolbar`, or a standalone `app.overlay` returns `null`. It only has a value inside `menu.selection` and overlays opened from it.
+
+### SelectionSnapshot structure
+
+When the selection is empty, the entire `SelectionSnapshot` is `null` (not just `text`). When populated, it includes these fields:
+
+| Field | Description |
+| :--- | :--- |
+| `text` | Selected plain text. |
+| `source.kind` | Origin type. See [Selection menu](/en/plugin-sdk/ui/slots-and-overlays#selection-menu) for allowed values. |
+| `source.id` / `source.projectId` | Optional identifiers for the source entity and its project. |
+| `bounds` | On-screen bounding box `{ x, y, width, height }` of the selection. |
+| `range` | Optional 1-based `start` and `end` `{ line, column }` coordinates and `characterCount`. |
+| `target` | Optional `{ projectId, tabId, taskId }` pointing to the active right-sidebar conversation when the project matches, used by quote actions. Unlinked `world-info` selections omit `target`. |
+
+When `source.kind === "agent-message"`, `source` also includes message metadata: `role` (`user`, `assistant`, `tool`, or `system`), `messageType`, and `toolName`. For subagent messages, it also includes a `subagent` object with `childRunId`, `childThreadId`, `agentKey`, and `agentNumber`.
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Declarative effects">
+    ```python main.py
+    async def action(context, params):
+        if params["id"] == "wrap_quote":
+            return {
+                "effects": [{"method": "editor.read"}],
+                "next": "apply_wrap",
+            }
+        if params["id"] == "apply_wrap":
+            snapshot = (params.get("value") or [None])[0] or {}
+            selected = (snapshot.get("selection") or {}).get("text") or ""
+            if not selected:
+                return {"effects": [{"method": "ui.toast", "params": {"text": "Select text first"}}]}
+            return {
+                "effects": [
+                    {
+                        "method": "editor.replaceSelection",
+                        "params": {"text": f'"{selected}"'},
+                    }
+                ]
+            }
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    const snapshot = await OpenFic.editor.read();
+    if (!snapshot.locked && snapshot.kind === "chapter") {
+      await OpenFic.editor.insert("\n\n");
+      await OpenFic.editor.save();
+    }
+    ```
+  </Tab>
+</Tabs>

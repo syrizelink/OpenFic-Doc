@@ -1,0 +1,90 @@
+---
+title: "Introduction"
+---
+
+**OpenFic** is a cross-platform, user-friendly, AI-native Vibe Writing tool for fiction. Build your settings, design characters, and customize workflows so the Agent adapts to how you write instead of the other way around.
+
+<Frame>
+  ![OpenFic Banner](/images/banner.png)
+</Frame>
+
+## When to use OpenFic
+
+OpenFic centers on long-form fiction and story bible management, with an Agent working alongside your manuscript and reference entries.
+
+<table>
+  <colgroup>
+    <col width="389" />
+    <col width="309" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Good fit</th>
+      <th>Not the best fit</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>You are serializing or planning a medium- or long-form novel and need to maintain settings, character relationships, foreshadowing, and chapters over time</td>
+      <td>You want to enter one sentence and generate an entire novel automatically</td>
+    </tr>
+    <tr>
+      <td>You want to steer the plot yourself while the Agent helps brainstorm, continue drafts, and check continuity</td>
+      <td>You mainly write short social media copy or need one-off general Q&A</td>
+    </tr>
+    <tr>
+      <td>You want to customize rules, skills, and specialized subagents around your own writing style</td>
+      <td>You do not plan to maintain any settings or context</td>
+    </tr>
+  </tbody>
+</table>
+
+## Quick install
+
+<Tabs>
+  <Tab title="Desktop">
+    Download the installer for your OS and CPU architecture from [GitHub Releases](https://github.com/syrizelink/OpenFic/releases/latest). It works out of the box. See [Use the desktop app](/en/installation/desktop) for details.
+  </Tab>
+  <Tab title="Docker">
+    ```shellscript
+    docker run -d -p 8000:8000 -v "openfic:/data" --name openfic ghcr.io/syrizelink/openfic:latest
+    ```
+
+    After it starts, open [http://localhost:8000](http://localhost:8000).
+  </Tab>
+  <Tab title="uv">
+    ```shellscript
+    uvx --python 3.12 openfic@latest serve
+    ```
+
+    After it starts, open [http://localhost:8000](http://localhost:8000).
+  </Tab>
+  <Tab title="pip">
+    Requires Python `3.12` or `3.13`:
+
+    ```shellscript
+    pip install openfic
+    openfic serve
+    ```
+
+    After it starts, open [http://localhost:8000](http://localhost:8000).
+  </Tab>
+</Tabs>
+
+## Getting started
+
+Follow these three steps to finish setup and write your first passage:
+
+<Columns cols={3}>
+  <Card title="1. Connect a provider" icon="plug" href="/en/getting_started/provider">
+    Add an API key or sign in with OAuth.
+  </Card>
+
+  <Card title="2. Configure models" icon="sliders" href="/en/getting_started/model">
+    Pick a default model and a light model, then start writing.
+  </Card>
+
+  <Card title="3. Quick start" icon="rocket" href="/en/getting_started/first_step">
+    Create a project, write your first chapter, and collaborate with the Agent.
+  </Card>
+</Columns>

@@ -1,0 +1,30 @@
+---
+title: "Characters"
+---
+
+Open **Characters** from the left navigation bar to maintain character profiles and a relationship graph for each project. The Agent can read, create, edit, and delete characters, as well as query and update relationships between them.
+
+## Character profiles and management
+
+Select a project and click **New Character** on the left to create a profile:
+
+- **Basic profile**: enter a name and Markdown notes (appearance, backstory, personality, speech habits). The token count for the character updates live at the **bottom-left of the editor status bar** and beneath each item in the left list.
+- **Avatar cropping**: click a character's avatar in the left list (an edit icon appears on hover) or right-click the character and choose **Edit** to open its details dialog. Upload an image and crop it in a `1:1` circle.
+- **Organizing and finding**: mark **Favorite**, search by keyword, and sort by **Favorites first**, **Last edited**, **Tokens**, or **Name**. In **Multi-select** mode, **New Character** changes to **Delete selected**, and the toolbar shows select-all and deselect-all icons. **Favorite selected** and **Unfavorite selected** appear in the multi-select context menu.
+
+<Frame>
+  ![Character profile editing page](/images/screenshot/guide-characters-profile.png)
+</Frame>
+
+## Character relationship graph
+
+Click the **Relationships** icon at the top of the left character list, right next to **New Character**, to switch to the visual canvas. Click **Editor** to return to profile editing:
+
+<Frame>
+  ![Character relationship graph canvas](/images/screenshot/guide-characters-graph.png)
+</Frame>
+
+- **Creating and editing relationships**: drag a line from a character node's **right connector to another node's left connector**, then enter a relationship name (such as "Brothers" or "Co-investigators") and optional notes. Only one relationship is allowed between any pair of characters. **Click a connecting line** to edit or delete it, or double-click a character node to jump back to its profile. While the Agent is running, the graph locks and cannot be dragged or edited.
+- **Canvas controls**: the bottom-left corner has zoom (`+` / `-`), **Fit view** (`0`), **Auto arrange** (`A`), and **Lock graph** / **Unlock graph** (`L`). A zoomable minimap sits in the bottom-right corner. Node positions and the viewport position save automatically.
+- **Finding and locating**: click the search icon at the bottom-left or press `Ctrl + F` to open **Find a character**, then move between matches (`Enter` / `Shift + Enter`) and click **Locate**.
+- **Agent relationship queries**: during conversations, the Agent can traverse relationship paths up to 4 hops to check connections across an ensemble cast.

@@ -1,0 +1,42 @@
+---
+title: "Speech to text"
+---
+
+Configure a speech recognition service in **Settings** → **Speech to text** to dictate directly inside the Agent chat input box, then edit the transcript or send it right away.
+
+<Frame>
+  ![Speech to text settings panel](/images/screenshot/guide-speech-settings.png)
+</Frame>
+
+## Choose a local model or cloud service
+
+| Mode | Supported services | Notes |
+| :--- | :--- | :--- |
+| Local model | `Sense Voice (Local)` (`SenseVoice Small · INT8`) | Audio never leaves your machine. Supports `zh`, `en`, `yue`, `ja`, `ko`, and `auto` detection |
+| Cloud service | `OpenAI / OpenAI compatible`, `Groq`, `Mistral`, `Deepgram`, `Azure Speech` | No local download required; billed by the provider. Audio is sent to that provider |
+
+### Prepare the local model (SenseVoice)
+
+1. Set **ASR provider** to `Sense Voice (Local)`.
+2. Leave **Custom model paths** empty and click **Prepare model**. This saves your settings and downloads about `241 MB` of model, tokens, and VAD files. OpenFic picks the faster mirror between `huggingface.co` and `hf-mirror.com` automatically, with a `10-minute` timeout. A green **Ready** badge appears in place of the button once finished.
+3. For offline environments, expand **Custom model paths** and enter the absolute paths to your local model (INT8 or FP32 ONNX), tokens file, and Silero VAD file.
+
+### Configure a cloud service
+
+Pick a cloud provider and enter your **API Key** (stored encrypted on the backend). After a key is saved, the input field stays empty and indicates the existing key is kept. To delete a saved key, click the **Remove saved key** trash icon button beside the field, then click **Save**.
+
+Adjust **API base URL** and **Recognition language** as needed (default `auto`; Azure Speech requires a full locale code such as `zh-CN`). Every cloud provider except `Azure Speech` also lets you customize **Model**.
+
+## Use in chat
+
+Click the microphone (**Speech to text**) icon button in the Agent chat input toolbar to start live recording. You'll see a waveform while recording, up to about `5 minutes` (it stops automatically at `299` seconds). Three buttons appear during recording:
+
+- **Stop and transcribe**: Stops recording and inserts the transcript directly into the input box (appended on a new line if text is already there) so you can edit before sending.
+- **Transcribe and send**: Stops recording, transcribes, and sends the message right away (disabled if no model is selected or the input box is locked).
+- **Cancel** (or press `Esc`): Discards the recording or transcription.
+
+If transcription fails, the recorded audio stays in memory. Click **Stop and transcribe** or **Transcribe and send** again to retry without re-recording.
+
+<Note>
+  Browsers only allow microphone access over `HTTPS` or `localhost`. If you open OpenFic over a LAN HTTP IP address, switch to `localhost` or set up `HTTPS` / [remote access](/en/operations/remote-access).
+</Note>

@@ -1,0 +1,119 @@
+---
+title: "CLI and debugging"
+---
+
+Use the `openfic plugin` CLI to run offline checks and build archives, then install, reload, and inspect logs from the plugin management page or HTTP API.
+
+## Static checks
+
+`openfic plugin check` accepts either a plugin source directory or a packaged ZIP file. By default, it runs offline static analysis and never imports or executes plugin Python code.
+
+<CodeGroup>
+  ```bash Check a source directory
+  openfic plugin check ./writing-tracker
+  ```
+
+  ```bash Check a packaged ZIP
+  openfic plugin check ./dist/writing-tracker-0.1.0.zip
+  ```
+
+  ```bash Check with a UI fixture and strict mode
+  openfic plugin check ./writing-tracker --ui ./fixtures/panel.json --run-checks --strict
+  ```
+
+  ```bash Output JSON report
+  openfic plugin check ./writing-tracker --json
+  ```
+</CodeGroup>
+
+For all flags (`--ui`, `--run-checks`, `--strict`, `--json`), diagnostic codes, and the JSON report format, see [CLI commands](/en/plugin-sdk/reference/cli).
+
+<Warning>
+  `--run-checks` executes `npm run` scripts and Ruff configuration inside the plugin directory. Do not pass this flag when checking untrusted third-party plugins.
+</Warning>
+
+### Static analysis rules
+
+The checker validates archive structure, manifest fields, HTML asset references, Python AST, declarative component props, literal HTTP hosts, UI fixtures, and external check scripts. Keep four scanner behaviors in mind:
+
+- **Node builders**: Any helper returning `{"type": first_arg, ...}` (such as `def node(kind, children=None, **props)`) is treated as a declarative node builder and checked for valid component names, props, and capabilities.
+- **Command checks**: `ui.command` runs only when the manifest declares `entry`. If the plugin uses dynamic registration or has no static `register_command` calls, severity drops to `warning`.
+- **Network hosts**: `network.host` inspects only the second positional argument of `context.http.request(method, url)`. It does not parse a `url=` keyword argument.
+- **CSS extraction**: Only plain top-level assignments `CSS = "..."` or `STYLES = "..."` are extracted (annotated assignments like `CSS: str = "..."` are skipped) and passed to `@openfic/plugin-devtools`.
+
+Use the [diagnostic code reference](/en/plugin-sdk/reference/cli#diagnostic-codes) to resolve errors and warnings (including `css.filtered` when CSS rules are stripped). Any `error` exits with code `1`. With `--strict`, any `warning` or `not-run` check also returns `1`.
+
+## Packing for release
+
+`openfic plugin pack` accepts a source directory only. It runs the same checks as `check`, then generates a deterministic ZIP archive according to [`plugin.dev.json`](/en/plugin-sdk/getting-started/project-structure#development-config-plugindevjson):
+
+```bash
+openfic plugin pack ./writing-tracker --output ./dist/writing-tracker-0.1.0.zip
+```
+
+See [Package requirements](/en/plugin-sdk/fundamentals/manifest-and-capabilities#package-requirements) and [Packaging constraints](/en/plugin-sdk/reference/cli#packaging-limits) for size limits, symlink rules, and default ignored directories. Note that the `512` archive entry limit during extraction counts directory entries as well as files.
+
+In CI, combine `--run-checks --strict` to enforce checks before building the archive:
+
+```bash
+openfic plugin pack ./my-plugin --run-checks --strict --output ./dist/my-plugin.zip
+```
+
+## Installing, updating, and reloading
+
+### Two install sources
+
+| Source | Endpoint | Rules |
+| :--- | :--- | :--- |
+| Local ZIP upload | `POST /api/v1/plugins` | Requires form fields `file` and `trusted=true`. Missing trust confirmation returns `400`. |
+| Public GitHub repository | `POST /api/v1/plugins/repository` | Requires `trusted=true`. Accepts `https://github.com/<owner>/<repo>` or `/tree/<branch>`. Prefetches the commit SHA and root `plugin.json` (up to `1 MiB`), downloads with a `90s` timeout, and strips the top-level wrapper folder. |
+
+Both install endpoints and the update endpoint `PUT /api/v1/plugins/{plugin_id}/package` require `trusted=true` and accept an optional UUID `operation_id` for tracking install progress. Installed plugins can be exported as ZIP archives via `GET /api/v1/plugins/{plugin_id}/package`.
+
+### Atomic updates and rollback
+
+When you update from **Settings** → **Plugins** or call `PUT /api/v1/plugins/{plugin_id}/package`:
+
+1. The package `id` must match the installed plugin, or the API returns `400`.
+2. The numeric `version` tuple must be strictly greater than the installed version, or the API returns `409`.
+3. The host extracts and validates the package inside a `.install-*` staging directory, disables the old version and moves it to `.backup-<id>`, then atomically swaps the new directory into place.
+4. Existing `settings` values whose keys remain in the new manifest are preserved and revalidated against the new schema.
+5. If replacement or activation fails, the host deletes the new directory, restores `.backup-<id>`, reactivates the old version, and writes a rollback entry to the log.
+
+### Reloading during development
+
+After editing plugin files on disk, click **Reload plugin** on the plugin detail view, or call:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/plugins/writing-tracker/reload
+```
+
+Reloading rereads and validates `plugin.json`, the entry module, the overview doc, and current settings, clears old `sys.modules` entries, increments `reload_revision`, and reruns `register(host)` if the plugin was enabled.
+
+## Logs and troubleshooting
+
+Each plugin writes logs to `.logs/<plugin_id>.jsonl` inside the plugin root directory:
+
+- Backend Python: `context.log("sync finished", level="info")` (supports `info`, `warning`, and `error`, up to `4000` characters per entry).
+- Frontend Iframe: `await window.OpenFic.log("view ready", "info")`.
+- The host also records `startup`, `install`, `update`, `enable`, `disable`, `reload`, `configure`, `command`, `hook`, `observer`, `timer`, `tool.detail`, `plugin`, `dispose`, and `uninstall` events.
+
+In **Settings** → **Plugins**, select a plugin and open the **Logs** tab. You can filter by time range (**Last 10 minutes**, **Last hour**, **Last 6 hours**, **Last day**, or **All time**) and line count (`100`, `200`, `500`, `1000`, or **All lines**), toggle **Follow**, show timestamps, click **Download** for a `.log` file, or click **Clear**.
+
+<Frame>
+  ![Plugin logs panel showing install, enable, reload, config change, and error entries](/images/screenshot/plugin-debug-logs.png)
+</Frame>
+
+<Note>
+  The host runs redaction only when writing `reload` error records. Startup, enable, command, timer, and rollback log paths are not redacted automatically. Redaction replaces configured `secret: true` values and `Bearer` tokens. When the full error text starts with `{` or `[` and is under `64,000` characters, it also replaces fields named `authorization`, `cookie`, `password`, `secret`, `credential`, `api_key`, `access_token`, `refresh_token`, `id_token`, and `client_secret`, then truncates the output to `24,000` characters.
+</Note>
+
+### Common issues
+
+| Symptom | Cause and fix |
+| :--- | :--- |
+| Install fails with `Plugin already installed; use Update` (409) | A plugin with the same `id` is already installed. Use the update flow and bump `version`. |
+| Enable fails and stays in `error` state | Check `enable` entries in the **Logs** tab. Common causes are missing capabilities (such as `agent.tools` when registering a tool), views pointing to unregistered commands, or `register(host)` exceeding `15s`. |
+| Command returns `422` or times out | Single command calls time out at `120s` (`125s` on the Iframe bridge), and returned JSON cannot exceed `4 MiB`. Split long work into smaller batches. |
+| Iframe suddenly reports an expired ticket | [View tickets](/en/plugin-sdk/ui/iframe-and-sdk#ticket-loading-and-security-policy) expire after `900s`. Reopen the view to get a fresh ticket. |
+| Old code or styles remain after reload | Make sure you edited the installed copy inside the host data directory rather than your source folder, then reopen or refresh the view. |
