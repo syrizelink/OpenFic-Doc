@@ -1,0 +1,164 @@
+---
+title: "Iframe views"
+---
+
+Use an Iframe view when a plugin needs a custom canvas, relationship graph, rich custom editor, or an existing frontend project built with React, Vue, or another framework. The page runs inside a restricted sandbox and communicates with OpenFic through the auto-injected `sdk.js` and `window.OpenFic`.
+
+## Sandbox and bridge architecture
+
+<Frame>
+  ![OpenFic Iframe view sandbox and SDK bridge](/images/plugin-sdk/iframe-bridge.png)
+</Frame>
+
+### Manifest configuration
+
+`renderer` defaults to `"iframe"`. The view's `entry` must point to an HTML file inside `resources`:
+
+```json plugin.json
+{
+  "id": "story-board",
+  "name": "Story Board",
+  "version": "0.1.0",
+  "api_version": 1,
+  "resources": ["dist"],
+  "capabilities": ["ui", "project.entities.read", "chapters.read", "storage", "events"],
+  "views": [
+    {
+      "id": "board",
+      "title": "Story Board",
+      "slot": "sidebar.extensions",
+      "renderer": "iframe",
+      "entry": "dist/index.html",
+      "height": 480
+    }
+  ]
+}
+```
+
+`height` sets the initial height for embedded contexts (`80` to `1600`, default `320`).
+
+### Ticket loading and security policy
+
+1. The frontend host calls `POST /api/v1/plugins/{plugin_id}/views/{view_id}` to mint a scoped ticket valid for `900s` (up to `4,096` active tickets globally). That ticket can be reused until expiry to load the HTML entry, `sdk.js`, and relative static assets. Disabling or reloading the plugin revokes it immediately.
+2. The host serves `/plugin-assets/<ticket>/<plugin_id>/assets/<entry>` as the Iframe `src` and injects `<script src="/plugin-assets/<ticket>/sdk.js" crossorigin="anonymous"></script>` into `<head>` (before any earlier `<script>` tag if present).
+3. The Iframe runs with `sandbox="allow-scripts"` and without `allow-same-origin`, so `origin === "null"`.
+4. Asset responses include `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and this CSP:
+
+```text
+default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:;
+connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
+```
+
+<Note>
+  Because `connect-src 'none'` blocks direct `fetch` calls from inside the page, route all business data requests, asset reads, and external HTTP calls through `window.OpenFic`.
+</Note>
+
+## postMessage protocol
+
+The host and Iframe communicate using `protocol: "openfic.plugin.v1"`. See [Frontend SDK](/en/plugin-sdk/reference/frontend-sdk#communication-limits) for timeouts, concurrency, and payload caps (custom backend command params are capped at `64,000` bytes/chars; returned JSON is capped at `4 MiB`).
+
+- **Theme and language sync**: Whenever `init` arrives, `sdk.js` updates `data-theme` (`"light"` or `"dark"`) and `lang` on the document root and fires `context.changed`.
+- **Event gating**: Receiving `editor.*` events requires `editor.read`. Receiving non-editor events such as `ui.invalidate` requires `events`. `ui.viewportChanged` requires no capability. See [Events and sync](/en/plugin-sdk/fundamentals/events-and-sync#subscribing-and-emitting-on-the-frontend) for the full list.
+
+## Using window.OpenFic and @openfic/plugin-sdk
+
+Zero-build pages can use global `window.OpenFic` (SDK version `2.0.0`). TypeScript or framework projects can install `@openfic/plugin-sdk` from the OpenFic repository for full type definitions:
+
+```bash
+npm install --save-dev /path/to/OpenFic/packages/plugin-sdk
+```
+
+Core entry points:
+
+- `OpenFic.ready` / `OpenFic.getContext()`: Await or synchronously read the initialized `Context`.
+- `OpenFic.call(method, params)`: Call custom backend commands, `sdk.*`, or `host.*` methods.
+- `OpenFic.on(event, listener)`: Subscribe to events (supports `"*"` wildcard) and get an unsubscribe function.
+- `OpenFic.ui.*` / `OpenFic.editor.*` / `OpenFic.tabs.*` / `OpenFic.assets.read()`: Host UI, editor, tab, and asset helpers. Note that `OpenFic.ui.close()` works only inside `dialog` or `popover` overlays, and `ui.openExternal` allows only `https://`, `http://localhost`, or `http://127.0.0.1`.
+
+See [Frontend SDK](/en/plugin-sdk/reference/frontend-sdk) for every namespace, signature, and limit. Business data, storage, network, model, and Agent APIs are also mounted on `window.OpenFic`. The `sdk_call` bridge unconditionally rejects `secrets.get`, so the frontend can only write, delete, or list secret keys.
+
+## Examples
+
+<Tabs>
+  <Tab title="Zero-build HTML / JS">
+    ```html dist/index.html
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <title>Story Board</title>
+        <style>
+          body { font-family: system-ui, sans-serif; margin: 16px; }
+          :root[data-theme="dark"] body { background: #141414; color: #f2f2f2; }
+        </style>
+      </head>
+      <body>
+        <h2 id="title">Loading...</h2>
+        <button id="refresh" type="button">Refresh chapters</button>
+        <ul id="list"></ul>
+        <script type="module" src="./app.js"></script>
+      </body>
+    </html>
+    ```
+
+    ```js dist/app.js
+    const titleEl = document.getElementById("title");
+    const listEl = document.getElementById("list");
+
+    async function load() {
+      const ctx = await window.OpenFic.ready;
+      if (!ctx.projectId) {
+        titleEl.textContent = "Open a project in the workspace first";
+        return;
+      }
+      const data = await window.OpenFic.data.entities(ctx.projectId);
+      titleEl.textContent = data.project.title;
+      listEl.replaceChildren(
+        ...data.chapters.map((ch) => {
+          const li = document.createElement("li");
+          li.textContent = `${ch.title} (${ch.word_count} words)`;
+          return li;
+        })
+      );
+    }
+
+    document.getElementById("refresh").addEventListener("click", load);
+    window.OpenFic.on("data.changed", load);
+    load();
+    ```
+
+    Do not add a `<script src="sdk.js">` tag manually; the host injects the ticketed path automatically.
+  </Tab>
+
+  <Tab title="Vite + TypeScript">
+    Because the view is served under a ticketed subpath, set `base` to relative `"./"`:
+
+    ```ts vite.config.ts
+    import { defineConfig } from "vite";
+
+    export default defineConfig({
+      base: "./",
+      build: {
+        outDir: "dist",
+        emptyOutDir: true,
+      },
+    });
+    ```
+
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    async function bootstrap() {
+      const ctx = await OpenFic.ready;
+      await OpenFic.ui.toast(`Opened view: ${ctx.slot}`);
+
+      OpenFic.on("context.changed", (next) => {
+        console.log("Context updated:", next);
+      });
+    }
+
+    void bootstrap();
+    ```
+  </Tab>
+</Tabs>

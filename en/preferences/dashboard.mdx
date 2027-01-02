@@ -1,0 +1,30 @@
+---
+title: "Dashboard"
+---
+
+Open **Dashboard** from the left sidebar to check your writing progress, model usage, and call history. It has three tabs:
+
+- **Writing**: filter by **Project**, **Start Date**, and **End Date**. These filters control the four trend and distribution charts below; the annual heatmap and top four metric cards follow the selected year.
+- **LLM Stats**: shows overall totals and trend charts. This tab has no separate filter bar.
+- **Call Records**: filter by **Project**, **Model**, **Provider**, **Category** (Agent, Memory, or Session), **Status**, **Start Date**, **End Date**, and **Search**.
+
+## Writing stats
+
+The **Writing** tab summarizes your daily writing activity:
+
+- **Key metrics**: total writing days, writing streak, total chapters written, and total words written.
+- **Annual heatmap**: shows daily word counts by year. Hover over any day to see that day's word count.
+- **Trends and source breakdown**: includes the writing volume trend (created vs. imported), **Cumulative Words Written**, writing activity by weekday, and source contribution share across user edits, Agent edits, and imports.
+
+<Frame>
+  ![Dashboard writing stats and heatmap view](/images/screenshot/guide-dashboard-writing.png)
+</Frame>
+
+## Model usage and call records
+
+- **LLM Stats**: displays four metric cards (**LLM Calls**, **Token Consumption**, **Average Response Time**, and **First Token Time**), plus charts for call trend, model call distribution, model token distribution, token trend, latency trend, and total token distribution by project. The dashboard **does not show cost**; cost estimates appear in the Agent session view instead.
+- **Call Records**: lists calls in reverse chronological order with latency, first token time, cached input, output, and status. You can sort by time, latency, first token, input, and output. The **Tools**, **Input**, and **Output** detail columns only appear when **Record LLM call details** is turned on under **Settings** → **Advanced**.
+
+<Note>
+  **Record LLM call details** takes up extra database space. Turn it on only while debugging prompts or model issues. When you are done, click **Clear details** under **Settings** → **Advanced** (call counts, token totals, and latency stats are preserved).
+</Note>

@@ -1,0 +1,90 @@
+---
+title: "Runtime hooks"
+---
+
+Declaring `agent.hooks` lets a plugin modify context and prompts before a model request is sent, intercept tool calls, or observe session and usage events. See [Events and sync](/en/plugin-sdk/fundamentals/events-and-sync) for middleware ordering, priorities, `next()` isolation, and timeouts.
+
+## Prompt assembly pipeline
+
+Before each model call, the host runs `model_messages()` and passes the final message array (including temporary and injected messages) through these four hooks in order:
+
+<Frame>
+  ![OpenFic model_messages prompt hook execution pipeline](/images/plugin-sdk/prompt-hook-pipeline.png)
+</Frame>
+
+| Order | Hook event | Key input fields | Mutable content |
+| :--- | :--- | :--- | :--- |
+| 1 | `context.build` | `messages`, `projectId`, `sessionId`, `agent` | The full message array (roles, content, and metadata). |
+| 2 | `prompt.compose` | Same fields, plus `sections` (`[{ id, text, scope }]` extracted from system messages) | Add, edit, or remove system prompt sections. |
+| 3 | `prompt.section` | Same fields, plus `name` and `text` | Rewrite the text of a single system section. |
+| 4 | `prompt.context` | Same fields, plus the merged `messages` and an empty `blocks` array | Adjust the final message array, or append strings or `{"text": "..."}` entries to `blocks` (appended at the end as system messages). |
+
+At the end of the pipeline, the host drops messages where `content` is `None`, enforces an `8 MiB` JSON size limit, and restores messages as LangChain `HumanMessage`, `AIMessage`, `SystemMessage`, or `ToolMessage` objects.
+
+<Note>
+  Incoming `role` values are normalized to `user`, `assistant`, `system`, or `tool`. Fields such as `additional_kwargs`, `response_metadata`, `tool_calls`, and `usage_metadata` remain intact.
+</Note>
+
+## Session, tool, and observer events
+
+Plugins can also attach to these runtime events. For scheduling priority, `next()` isolation, and `observe` timeouts, see [Events and sync](/en/plugin-sdk/fundamentals/events-and-sync#backend-hooks).
+
+| Event | Key input fields | Mutable / control fields |
+| :--- | :--- | :--- |
+| `prompt.submit` | `text`, `context`, `quotes`, `projectId` | `drop` (aborts and raises `PermissionError`), rewrite `text`, append system messages to `context` |
+| `turn.step` | `agent`, `iteration` | `model` (override the model ID for this step) |
+| `tool.describe` | `tool`, `description` (fires only when `iteration_count == 0`) | Rewrite `description` and rebind the tool |
+| `tool.call` | `tool`, `input`, `projectId` | `deny` (raises `PermissionError`), rewrite `input` (re-validated and sent through approval), `result` (short-circuit return) |
+| `tool.result` | `tool`, `input`, `result` | Rewrite `result` |
+| `agent.spawn` | `agent`, `agentId`, `projectId` | `deny`, `model` (override the subagent model) |
+| `session.start` / `turn.start` / `turn.complete` | Session and turn context | Middleware passthrough or interception |
+| `session.end` | Includes `reason: "cancel"` | Currently dispatched only when a session is cancelled |
+| `usage.recorded` / `turn.settled` | snake_case usage or settlement snapshot | Post-commit async observers; return values are ignored |
+
+## Preview hooks during development
+
+Use `hooks.preview` to test any hook except `usage.recorded` and `turn.settled` without running a full model turn:
+
+<Tabs>
+  <Tab title="Python backend">
+    ```python
+    preview = await context.call(
+        "hooks.preview",
+        {
+            "event": "prompt.context",
+            "data": {"messages": [{"role": "user", "content": "Test"}], "blocks": []},
+        },
+    )
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts
+    const preview = await window.OpenFic.hooks.preview("prompt.context", {
+      messages: [{ role: "user", content: "Test" }],
+      blocks: [],
+    });
+    ```
+  </Tab>
+</Tabs>
+
+## Example: inject writing rules and log usage
+
+```python main.py
+async def inject_rule(context, data, next):
+    rule = (context.settings.get("style_note") or "").strip()
+    if rule:
+        blocks = list(data.get("blocks") or [])
+        blocks.append({"text": f"Additional writing rules: {rule}"})
+        data["blocks"] = blocks
+    return await next(data)
+
+
+async def record_usage(context, data, _next):
+    context.log(f"usage: {data}", level="info")
+
+
+def register(host):
+    host.register_hook("prompt.context", inject_rule, priority=20)
+    host.register_hook("usage.recorded", record_usage)
+```

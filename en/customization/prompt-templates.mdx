@@ -1,0 +1,43 @@
+---
+title: "Prompt"
+---
+
+Open **Prompt** from the left navigation bar to inspect and edit the system prompts behind OpenFic's built-in tasks and agents. The dropdown at the top of the page calls them **Prompt template** entries. If you only want to add style preferences or banned words, use [Rules](/en/customization/rules-and-prompts) instead.
+
+<Frame>
+  ![Prompt editor and version history page](/images/screenshot/guide-prompt-templates.png)
+</Frame>
+
+## Template categories
+
+| Category | Templates |
+| :--- | :--- |
+| **Session** | **Title Generation**, **Context Compaction** |
+| **Memory** | **Chapter Summary**, **Range Summary** |
+| **Agents (Built-in)** | `Build`, `Plan`, `Explore`, `Composer`, `Auditor`, `Writer`, `Actor`, `Reviewer` |
+| **Agents (Custom)** | Templates for custom agents created in [Agents](/en/feature/agent) |
+
+## Edit entries and preview
+
+The left column holds the entry list, with keyword search, drag-and-drop reordering, and deletion. The right column is the main editor.
+
+Select an entry to change its role (`System` / `User` / `Assistant`), entry name, and plain text content. The footer displays the entry's token count and local draft status.
+
+The toolbar above the entry list has three icon buttons:
+
+- **New Entry** (`+`): Adds a prompt entry to the current template.
+- **Save as new version** (save icon): Commits your local edits as a new version (disabled when there are no changes). Uncommitted edits trigger a local-changes banner and stay in your browser draft until you save.
+- **Preview** (play icon): Shows the full compiled message list and total token count (disabled while you have unsaved edits).
+
+## Version history and diff
+
+The collapsible **Version History** panel sits **below the left sidebar**. It records the initial system version (`v0`, labeled **Default**) and every saved version (`v1`, `v2`, and so on) with its short hash and timestamp:
+
+- **Compare versions**: Click **Compare with current version** on any non-current row to open a side-by-side diff showing added, deleted, and modified entries, line/character highlights, and token changes.
+- **Check out an older version**: Click **Checkout** on any non-current, non-default row and confirm to load that version into the editor (unsaved edits are lost). `v0` (**Default**) does not have a checkout button.
+- **Truncation warning**: Saving edits based on an older active version prompts you to confirm with **Save and Truncate**. Any later versions in the branch are marked **Truncated**.
+- **Reset to default**: Click **Reset to Default** to the right of the top-left dropdown (shown only when you're not on `v0` or have unsaved edits) to remove all custom versions and return to `v0`.
+
+<Warning>
+  **Reset to Default** deletes all custom edits and version history for that prompt. You can't undo it.
+</Warning>

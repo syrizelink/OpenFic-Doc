@@ -1,0 +1,40 @@
+---
+title: "Troubleshooting"
+---
+
+Common symptoms and how to track down their causes.
+
+## Model connection or call errors
+
+- **Validate Connection fails, but the model works**: clicking **Validate Connection** on a provider page calls the model list endpoint. Some relay providers disable that endpoint or return a non-standard format, so treat the result as a reference only. After creating a model, click the **Validate model connection** plug icon on the right side of the language model list to run a real test (LLM models only).
+- **Validation fails after editing a provider**: for security, the edit form validates the value currently in the input box instead of the saved key. Re-enter the full API key before clicking validate.
+- **Model does not support tool calling**: the selected model may lack tool-calling support, which prevents Agents from reading or writing chapters and querying story data. Switch to an LLM that supports tool calling.
+- **Title or summary generation fails**: check **Settings** → **Models** to make sure a working **Light Model** is selected.
+- **OpenAI Codex remote authorization does not finish automatically**: on remote deployments, redirecting the browser to `127.0.0.1` fails to connect. That is expected. Copy the full URL from the address bar, expand **Enter callback URL manually** in the dialog, paste it into **Full callback URL**, and click **Complete authorization** within 10 minutes.
+
+## Agent skips settings or behaves unexpectedly
+
+- **A new or imported skill is missing**: skills start disabled after creation, copying, or import. Complete all required fields under **Settings** → **Skills** so the skill is no longer marked **Incomplete**, then turn on its global toggle. Only then does it appear in **Settings** → **Agents** or the chat `/` menu.
+- **A primary agent does not delegate to a subagent**: in **Settings** → **Agents**, verify that the primary agent has delegation enabled, that the target subagent is checked under **Delegatable Agents**, and that the target subagent itself is enabled.
+- **An Agent cannot edit a note**: check whether the note is set to **Lock** or **Hide**. Hidden notes are invisible to Agents.
+- **Need to enforce writing style or point of view**: put short, explicit rules in **Settings** → **Rules** (check whether you are editing global or project scope). For recalling earlier chapters in long stories, pair `@` references with [summaries or the retrieval index](/en/context/memory).
+- **Settings panel cannot be edited**: while an Agent session is running, settings for providers, models, indexing, summaries (model selection), quick prompts, rules, skills, and agents are temporarily locked. Wait for the session to finish or stop it first.
+
+## Summary and retrieval index issues
+
+- **Indexing cannot be enabled**: go to **Settings** → **Index** → **Global settings** and select a valid **Embedding model**. For a custom model, add it in **Settings** → **Models** first and verify **Dimensions**.
+- **Old chapters stop appearing in search after switching models**: changing **Embedding model**, **Chunk size**, or **Chunk overlap** marks existing indexes as needing a rebuild. Open **Settings** → **Index** → **Project index**, expand the project, and click the **Start indexing** refresh icon to the left of **Chapter content**. (The index icon in the workspace composer only displays status and is not clickable.)
+- **Auto-summary stops triggering**: automatic runs pause when more than `20` chapters are pending. Click the **Summary** icon in the **Chapters** toolbar on the writing page, switch to **Generate Summaries**, and click **Start Processing** to catch up.
+- **Built-in local index models download slowly**: `bge-small-zh-v1.5` and `ms-marco-MiniLM-L-6-v2` download remotely on first use. On restricted networks, set proxy environment variables or switch to cloud Embedding / Rerank models in [Configure models](/en/getting_started/model).
+
+## Editor and collaboration issues
+
+- **Shared document disconnected notice**: click **Ignore** to keep writing; edits are saved locally and sync once reconnected. You can also click **Reconnect** to retry immediately. When running behind Docker or a reverse proxy, make sure the proxy forwards WebSocket connections.
+- **Confirmation dialog when enabling "Lock editor operations while Agent is running"**: local collaborative drafts have not synced to the server yet. If you click **Enable anyway**, unmerged offline edits are discarded. This toggle is also disabled while an Agent session is running.
+- **Voice recording fails on a LAN browser**: browsers allow microphone access only on `HTTPS` or `localhost`. Use `localhost`, or configure `HTTPS` / [remote access](/en/operations/remote-access).
+
+## Startup and connection failures
+
+- **Cannot connect to backend / Socket.IO timeout**: confirm the backend process is running and its port is free. Behind Nginx or Caddy, make sure WebSocket upgrade headers (`Upgrade` / `Connection`) are forwarded.
+- **Python installation fails**: OpenFic supports **Python 3.12 and 3.13** only. Check your version or start with `uvx --python 3.12 openfic@latest serve`.
+- **A plugin breaks the page**: open **Settings** → **Plugins**, inspect the plugin's **Logs** tab, and disable the plugin while troubleshooting.

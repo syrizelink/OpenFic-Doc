@@ -1,0 +1,58 @@
+---
+title: "Agents"
+---
+
+**Agents** in OpenFic handle different stages of writing. Go to **Settings** → **Agents** to configure each agent's status, model, prompt, capabilities, and skills.
+
+<Frame>
+  ![Agents management panel in Settings](/images/screenshot/guide-agents-settings.png)
+</Frame>
+
+## Primary agents and subagents
+
+- **Primary Agent**: Interacts with you directly in the chat sidebar. Only primary agents have **Color**, **Icon**, **Ask**, and subtask delegation settings.
+- **Subagent**: Dispatched by a primary agent to handle focused work. Its **Description** is injected into the primary agent's context, so write clearly about when to use it and what it covers.
+
+### Built-in agents
+
+| Name | Kind | Default role |
+| :--- | :--- | :--- |
+| **Build** | Primary Agent | General execution; reads and writes directly and can dispatch subagents |
+| **Plan** | Primary Agent | Planning; read-only by default and delegates edits to subagents |
+| **Explore** | Subagent | Research, context gathering, and clue lookup (web search and web page reading enabled by default) |
+| **Composer** | Subagent | Plot design, structure planning, and writing-plan organization |
+| **Auditor** | Subagent | Reviews plans, flags gaps, and suggests fixes |
+| **Writer** | Subagent | Drafts, expands, and rewrites chapter prose |
+| **Actor** | Subagent | Applies concrete edits to chapters, notes, characters, and world book entries |
+| **Reviewer** | Subagent | Reviews finished prose and suggests revisions |
+
+## Customize an agent
+
+Each agent in the left list has its own enable/disable toggle. Select an agent to edit these options, then scroll to the bottom and save:
+
+- **Kind and ID** (custom agents only): Custom agents require a unique **ID** (lowercase letters, digits, and `-` only). You can switch between **Primary Agent** and **Subagent** in the detail view. Built-in agents keep their original kind.
+- **Model**: Follow the system **Default Model** or **Light Model**, or assign a dedicated model. When you pick a dedicated model, a reasoning effort selector appears to its right.
+- **Capabilities** (tool categories): Check the tool groups the agent can use, such as chapter read/write, world book read/write, character relationships, web search, and web page reading. Tool categories added by installed plugins appear here with the plugin name. If a primary agent can delegate subtasks, also pick which subagents it can dispatch under **Delegatable Agents**.
+- **Skills**: Lists only [Skills](/en/feature/skill) that are globally enabled in **Settings** → **Skills**.
+- **Prompt**: Click **Go edit** to jump to the corresponding [Prompt](/en/customization/prompt-templates) template.
+- **Create, copy, reset, and delete**: Click the `+` (**New Agent**) icon button at the top of the left list to create a custom agent. Open an item's `...` menu or right-click it for **Copy**, **Reset** (built-in agents only), and **Delete** (custom agents only).
+
+<Note>
+  While an Agent session is running, **Providers**, **Models**, **Index**, **Summaries** (model selection), **Quick prompts**, **Rules**, **Skills**, and **Agents** are locked. You can edit them again once the session finishes.
+</Note>
+
+## Tool permission policies
+
+In **Settings** → **Tool Permissions**, set a default approval policy for each tool:
+
+<Frame>
+  ![Tool permission policies panel in Settings](/images/screenshot/guide-tool-permissions.png)
+</Frame>
+
+| Policy | Behavior |
+| :--- | :--- |
+| **Allow** | The Agent calls the tool directly without asking |
+| **Ask** | Pauses and shows an approval card where you click **Run** or deny |
+| **Deny** | Blocks the Agent from calling the tool |
+
+Tools registered by installed plugins appear in this list with their plugin name. The shield toggle for automatic tool approval at the bottom right of the chat input toolbar switches a **global** bypass on or off. It applies to every session until you turn it off again, not just the current chat.

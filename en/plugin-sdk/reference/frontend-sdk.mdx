@@ -1,0 +1,81 @@
+---
+title: "Frontend SDK"
+---
+
+When an Iframe view loads, the host injects `sdk.js` and attaches `window.OpenFic` (version `2.0.0`). TypeScript projects can install `@openfic/plugin-sdk` locally (which provides a default export, named export `OpenFic`, and `getSDK()`) or download type declarations from `GET /api/v1/plugins/sdk.d.ts`. See [Iframe views](/en/plugin-sdk/ui/iframe-and-sdk) for starter examples.
+
+## Core and RPC
+
+| Method / property | Return value | Description |
+| :--- | :--- | :--- |
+| `OpenFic.version` | `"2.0.0"` | SDK version string. |
+| `OpenFic.ready` | `Promise<Context>` | Resolves to the initial context after the handshake finishes. |
+| `OpenFic.getContext()` | `Context \| undefined` | Returns the current context synchronously. |
+| `OpenFic.call(method, params?)` | `Promise<T>` | Invokes a custom backend command, `sdk.*`, or `host.*`. |
+| `OpenFic.on(event, listener)` | `() => void` | Subscribes to an event (supports `"*"` wildcard). Returns an unsubscribe function. |
+| `OpenFic.log(message, level?)` | `Promise<void>` | Writes a plugin log entry (`"info" \| "warning" \| "error"`). |
+
+## Data and resources
+
+| Method | Description |
+| :--- | :--- |
+| `OpenFic.api.request(method, path, options?)` | Calls the `BusinessAPI` gateway. `options` accepts `json`, `query`, `form`, and `files`. |
+| `OpenFic.api.catalogue()` | Returns permissions, slots, UI component catalogue, and the OpenAPI description. |
+| `OpenFic.data.projects()` | Lists projects as `{ id, title }[]`. |
+| `OpenFic.data.entities(projectId)` | Reads a summary of core entities in a project. |
+| `OpenFic.resource(name)` | Creates a `ResourceClient` (`list`, `get`, `create`, `update`, `delete`) for a resource. |
+| `OpenFic.projects` / `chapters` / `volumes` / `notes` / `characters` | Prebuilt resource client shortcuts. |
+| `OpenFic.storage` | `get(key, fallback?)`, `set(key, value)`, `delete(key)`, `keys(prefix?)`. |
+| `OpenFic.secrets` | `set`, `delete`, and `keys` only (`get` is blocked). |
+| `OpenFic.files` | `read(name)`, `write(name, text)`, `delete(name)`, `list(name?)`. |
+| `OpenFic.assets.read(name)` | Reads a public asset and returns `{ name, mime, base64 }`. |
+
+## Network, models, and events
+
+| Method | Description |
+| :--- | :--- |
+| `OpenFic.http.request(method, url, options?)` | Sends an allowlisted HTTP request (`headers`, `json`, `body`, `form`) and returns `HTTPResponse`. |
+| `OpenFic.models.complete(messages, modelId?, options?)` | Calls a configured model (`temperature`, `max_tokens`, `top_p`). |
+| `OpenFic.workflow.select(projectId, provider)` | Switches or clears the current plugin's workflow for a project. Requires `agent.graph` + `projects.read`. |
+| `OpenFic.hooks.preview(event, data)` | Runs a preview dispatch for a hook event. |
+| `OpenFic.events.on` / `emit(event, data?)` | Subscribes to events or broadcasts `plugin.<id>.<event>` to the host. |
+| `OpenFic.agent.tools()` | Lists available built-in non-plugin tools. Requires `agent.invoke`. |
+| `OpenFic.agent.start(projectId, modelId, options?)` | Creates an Agent session. Requires `agent.invoke` + `sessions.write`. |
+| `OpenFic.agent.send(sessionId, message, options?)` | Sends a message to a session. Requires `agent.invoke` + `sessions.write`. |
+| `OpenFic.agent.cancel(sessionId)` | Cancels a running session. Requires `agent.invoke` + `sessions.write`. |
+
+These endpoints do not have convenience wrappers and must be called through `OpenFic.call(...)`: `sdk.oauth.start`, `sdk.workflow.providers`, `host.ui.tools`, `host.assistant.quote`, `host.editor.read` (when passing `{ summary: true }`), and `host.editor.setMode`.
+
+## Editor, tabs, and UI
+
+| Namespace | Methods |
+| :--- | :--- |
+| `OpenFic.editor` | `read()`, `insert(text)`, `replaceSelection(text)`, `setContent(text)`, `setSelection(from, to)`, `focus()`, `save()`, `undo()`, `redo()` |
+| `OpenFic.selection` | `read()` |
+| `OpenFic.tabs` | `list(area?)`, `open(params)`, `activate(area, tabId)`, `close(area, tabId)`, `closeOthers(area, tabId)`, `closeAll(area)`, `reorder(area, activeId, overId)`, `setLocked(area, tabId, locked)` |
+| `OpenFic.assistant` | `fill(text)` |
+| `OpenFic.ui` | `toast(text)`, `confirm(text)`, `copy(text)`, `download(name, text, mime?)`, `navigate(path)`, `openExternal(url)`, `context()`, `invalidate(viewId?)`, `resize(height)`, `setOverlayBounds(bounds)`, `openOverlay(viewId, anchor?)`, `closeOverlay()`, `close()` |
+
+## Common exported types
+
+Main TypeScript types exported by `@openfic/plugin-sdk`:
+
+| Category | Types |
+| :--- | :--- |
+| Manifest and dev config | `PluginManifest`, `PluginDevelopmentConfig`, `PluginView`, `UIAction`, `MenuSlot` |
+| Declarative UI | `UIDocument`, `UINode`, `UIElement`, `UIComponent`, `UIPropsFor<C>`, `UIComponentPropsMap`, `UIIconName`, `UIActionResult` |
+| Bridge and runtime | `OpenFicSDK`, `Context`, `RequestOptions`, `Resource`, `Store`, `HTTPResponse`, `ChatMessage` |
+| Workspace and selection | `EditorSnapshot`, `SelectionSnapshot`, `SelectionRange`, `SelectionPosition`, `TabArea`, `TabKind`, `TabInfo`, `TabAreaState`, `TabsSnapshot` |
+
+## Communication limits
+
+| Item | Value |
+| :--- | :--- |
+| Protocol identifier | `openfic.plugin.v1` |
+| Handshake timeout | `15s` |
+| Per-call timeout | `125s` |
+| Max in-flight requests per view | `8` |
+| `sdk.*` / `host.*` params limit | `4 MiB` |
+| Custom command params limit | `64,000` bytes / characters |
+| Backend command JSON return limit | `4 MiB` |
+| View ticket TTL / global cap | `900s` / `4,096` |

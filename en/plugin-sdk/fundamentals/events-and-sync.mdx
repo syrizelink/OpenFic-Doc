@@ -1,0 +1,161 @@
+---
+title: "Events and sync"
+---
+
+OpenFic connects backend hooks, a real-time notification queue, and frontend views in one event pipeline so plugins can intercept Agent runs, push custom messages to the UI, and keep workspaces in sync after writes.
+
+## Overall flow
+
+<Frame>
+  ![OpenFic event dispatch and frontend/backend state sync pipeline](/images/plugin-sdk/event-sync-flow.png)
+</Frame>
+
+Plugins interact through three channels:
+
+| Channel | Registration / call | Direction | Use case |
+| :--- | :--- | :--- | :--- |
+| Backend hooks | `host.register_hook(event, fn, priority=0)` | Host middleware chain | Modify prompts, intercept tool calls, react to editor saves or data writes |
+| Real-time broadcast | `context.emit(...)` / `context.invalidate_ui(...)` | Backend → Socket.IO → Frontend | Refresh declarative views, notify Iframe views, send custom events |
+| Frontend subscription | `window.OpenFic.on(event, listener)` | Host → Iframe | Watch theme/context changes, editor open/close/edits, data refreshes, and custom events |
+
+## Backend hooks
+
+Registering any backend hook requires `agent.hooks` in `capabilities`. Listening to `editor.change` also requires `editor.read`.
+
+### Supported events
+
+| Category | Event name | Type | Description |
+| :--- | :--- | :--- | :--- |
+| Sessions and turns | `session.start` / `session.end` | Middleware | Agent session start and end. |
+| Sessions and turns | `turn.start` / `turn.step` / `turn.complete` | Middleware | Single turn start, step progression, and completion. |
+| Sessions and turns | `turn.settled` / `usage.recorded` | Observer | Post-commit async notifications; return values do not affect billing or run outcomes. |
+| Context and prompts | `context.build` | Middleware | Fires while assembling the message array sent to the model. |
+| Context and prompts | `prompt.submit` | Middleware | Fires when a user submits a prompt. |
+| Context and prompts | `prompt.compose` / `prompt.section` / `prompt.context` | Middleware | Assembles system sections, processes individual section text, and appends final messages or blocks. See [Runtime hooks](/en/plugin-sdk/agent/runtime-hooks). |
+| Tools and subagents | `tool.describe` / `tool.call` / `tool.result` | Middleware | Fires when describing, invoking, and returning Agent tools. |
+| Tools and subagents | `agent.spawn` | Middleware | Fires when the primary Agent dispatches a subagent. |
+| Editor and data | `editor.change` | Middleware | Fires after chapter edits with a `250ms` debounce. Modifying `content` requires `editor.write`. |
+| Editor and data | `data.changed` | Middleware + broadcast | Fires after a successful non-GET `/api/v1/*` write, excluding `/api/v1/plugins*` and `/api/v1/auth*`. |
+| Declarative UI | `ui.render` / `ui.press` / `ui.input` / `ui.select` | Registered names | Present in the hook allowlist (usable in `hooks.preview`), but standard declarative renders and actions do **not** dispatch these 4 events. |
+
+`data.changed` has two sources: plugin writes via [`BusinessAPI`](/en/plugin-sdk/data-and-services/business-api) carry `{"resource", "path", "method"}`, while normal app writes captured by `PluginEventsMiddleware` carry only `{"path", "method"}` without `resource`.
+
+### Middleware signature and execution rules
+
+```python main.py
+async def on_prompt_context(context, data, next):
+    blocks = list(data.get("blocks") or [])
+    blocks.append({"text": "Prioritize the active project's worldbuilding notes."})
+    data["blocks"] = blocks
+    return await next(data)
+
+
+async def on_usage(context, data, _next):
+    context.log(f"usage recorded: {data}")
+
+
+def register(host):
+    host.register_hook("prompt.context", on_prompt_context, priority=10)
+    host.register_hook("usage.recorded", on_usage)
+```
+
+Middleware execution rules:
+
+- **Order**: Sorted by ascending `priority` (lower numbers run first). Within a single plugin, handlers run in registration order.
+- **Single `next()` call**: Each hook may call `next(value)` at most once; calling it again raises `ValueError`. Omitting the argument passes the original data through.
+- **Deep-copy isolation**: Each hook receives a deep copy of `data`. `next()` returns the downstream handler's `result` directly; the host keeps one internal deep copy for `editor.write` baseline comparison.
+- **Re-entrancy guard**: If a plugin is already running a hook on the current call stack, nested dispatches skip that plugin automatically.
+- **Timeouts and errors**: Standard `dispatch` times out at `30s` per plugin, logs errors, and re-raises them. Observer events (`usage.recorded` and `turn.settled`) use a separate session, ignore `priority` to run in plugin order without calling `session.commit()`, time out at `3s` per plugin, and log exceptions without interrupting the main flow. `hooks.preview` explicitly rejects both observer events.
+
+### Editor change hook
+
+Whenever any enabled plugin registers an `editor.change` hook (with `agent.hooks` and `editor.read`), the frontend listens for chapter edits and posts snapshots to `POST /api/v1/plugins/events/dispatch` with a `250ms` debounce.
+
+- Reading the snapshot requires `editor.read`.
+- Changing `content` via `next(updated)` or the return value requires `editor.write`.
+- Before applying changes back to the editor, the host checks that the editor is unlocked, the document ID has not switched, and the current body still matches the original snapshot so it does not overwrite newer typing.
+
+## Custom events and cross-boundary messages
+
+### Emitting from the backend
+
+`context.emit(event, data)` (requires `events`) broadcasts over Socket.IO and automatically prepends the plugin namespace:
+
+```python
+context.emit("word-goal.reached", {"projectId": project_id, "words": 2050})
+# Broadcast event name: plugin.<plugin_id>.word-goal.reached
+```
+
+Payloads pass `bounded_json` validation with a `256,000` byte limit.
+
+### Subscribing and emitting on the frontend
+
+In an Iframe view, subscribe with `window.OpenFic.on(event, listener)`. It returns an unsubscribe function:
+
+```ts src/main.ts
+import OpenFic from "@openfic/plugin-sdk";
+
+const offContext = OpenFic.on("context.changed", (ctx) => {
+  console.log("Theme or language updated:", ctx);
+});
+
+const offGoal = OpenFic.on("plugin.writing-tracker.word-goal.reached", (data) => {
+  console.log("Goal reached:", data);
+});
+
+const offAll = OpenFic.on("*", (data, eventName) => {
+  console.debug("Event:", eventName, data);
+});
+
+// Emit a custom event (requires events; auto-prefixed with plugin.<plugin_id>.)
+await OpenFic.events.emit("panel.opened", { source: "toolbar" });
+
+// Unsubscribe before teardown
+offContext();
+offGoal();
+offAll();
+```
+
+Except for `context.changed`, `*`, and `ui.viewportChanged`, receiving events in an Iframe requires the corresponding capability: `editor.*` events require `editor.read`, and all other events (including `data.changed`, `ui.invalidate`, `oauth.connected`, and the plugin's own `plugin.<id>.*` events) require `events`.
+
+Built-in events dispatched by the frontend host:
+
+| Event | Required capability | When it fires |
+| :--- | :--- | :--- |
+| `context.changed` | None | On `init` context arrival or update; also updates `data-theme` and `lang` attributes. |
+| `ui.viewportChanged` | None | When the viewport size changes for a headless `app.overlay` Iframe. See [UI slots](/en/plugin-sdk/ui/slots-and-overlays#overlays-and-background-views). |
+| `editor.open` / `editor.close` | `editor.read` | When an editor opens or closes. |
+| `editor.change` | `editor.read` | When chapter editor content changes. See [Editor operations](/en/plugin-sdk/workspace/editor-operations). |
+| `editor.selection` | `editor.read` | When the editor selection changes. See [Editor operations](/en/plugin-sdk/workspace/editor-operations). |
+| `data.changed` | `events` | After app or plugin writes commit, and during global resync. |
+| `ui.invalidate` | `events` | After `context.invalidate_ui()` or saving plugin settings. |
+| `oauth.connected` | `events` | After OAuth 2.0 PKCE authorization finishes. See [HTTP and OAuth](/en/plugin-sdk/data-and-services/http-and-oauth). |
+| `*` | None | Wildcard listener receiving `(data, eventName)`. |
+
+## View refresh and data sync
+
+### Declarative view refresh
+
+Call `context.invalidate_ui(view_id=None)` (requires `ui`) to tell the frontend to refetch the render tree. Saving plugin settings also emits `ui.invalidate` automatically.
+
+The frontend uses `shouldRefreshPluginView` to decide whether a declarative view refetches:
+
+- On `ui.invalidate`: refreshes when `pluginId` matches and `viewId` is empty or matches the current view.
+- On `data.changed`: refreshes when `resync: true` is present, or when the plugin declares any `*.read` capability or `agent.models`.
+
+### Collaborative locks and workspace cache sync
+
+When a plugin modifies protected entity text or descriptions through [`BusinessAPI`](/en/plugin-sdk/data-and-services/business-api#collaboration-locks), the host acquires the collaborative lock and emits `data.changed` after commit. Even if a downstream hook throws, the committed write stays persisted.
+
+When frontend `PluginRuntime` receives `data.changed`, it batches TanStack Query cache invalidations over a `50ms` window (covering directory trees, search indexes, and right-sidebar pickers). For an open chapter or note editor, it fetches the remote entity and merges only when remote `updatedAt` is newer, avoiding editor remounts while you type.
+
+### Notification queue and reconnect recovery
+
+The backend maintains an async notification queue capped at `500` items. If Socket.IO backpressure fills the queue, the host clears it and sends `plugins:resync`. On Socket.IO reconnect, the frontend also runs resync locally:
+
+- Refetches the plugin list, Agent tool list, Iframe view URLs, and declarative view trees.
+- Dispatches `data.changed` locally with `{ "resync": true }` so views and editor caches catch up.
+
+<Info>
+  When a plugin updates remote state via outbound HTTP requests, call `context.invalidate_ui()` or `context.emit(...)` explicitly. The host cannot detect external changes automatically.
+</Info>

@@ -1,0 +1,52 @@
+---
+title: "Quick start"
+---
+
+After installing OpenFic and setting up a [provider](/en/getting_started/provider) and [models](/en/getting_started/model), follow these 5 steps to create your first project and collaborate with the Agent.
+
+<Steps>
+  <Step title="Create or import a project">
+    On the home page, click **New Project** in the top-left corner and enter a title, description, and optional cover. If you already have TXT, Markdown, or ZIP drafts, click **Import** instead. TXT and Markdown files split into chapters by rule, while ZIP archives map folders and files to volumes and chapters (see [Project management](/en/usage/projects)).
+
+    <Frame>
+      ![OpenFic project list home page](/images/screenshot/guide-projects-home.png)
+    </Frame>
+  </Step>
+  <Step title="Learn the three-pane workspace">
+    Click a project card to open its workspace. The left sidebar keeps your 3 most recently opened projects for quick switching. Drag the divider between any two panes to resize them:
+
+    - **Left list pane**: Switch between **Chapters** and **Notes** to manage volumes, chapters, categories, and notes, including search and export.
+    - **Center editor pane**: Open chapters and notes in tabs. Title edits update the tab label immediately, and the list name updates after auto-save or manual save.
+    - **Right conversation pane**: Chat with the Agent, or click `+` on the right tab bar to open **Session**, **Chapters**, **Notes**, **Characters**, or **World info entries** tabs.
+
+    <Frame>
+      ![OpenFic three-pane writing workspace](/images/screenshot/guide-workspace-overview.png)
+    </Frame>
+  </Step>
+  <Step title="Write your first scene">
+    New projects start with an empty volume (**Volume One**). Click the **New Chapter** icon in the left toolbar, rename it, and write in the editor. OpenFic auto-saves about 3 seconds after you stop typing. You can also press `Ctrl + S` / `⌘ + S` anytime.
+  </Step>
+  <Step title="Reference content and work with the Agent">
+    In the right conversation pane, pick a model and a primary agent (**Build** for everyday writing and edits, **Plan** to plan before delegating). Type `@` in the input box to reference a chapter, character, or world info entry. For example:
+
+    > `@Chapter 1: Rainy Night Letter` Check the opening pacing of this chapter and tone down the cliffhanger at the end.
+
+    <Frame>
+      ![Using @ mentions in the chat input to reference chapters and settings](/images/screenshot/guide-conversation-mentions.png)
+    </Frame>
+  </Step>
+  <Step title="Review changes or roll back">
+    Before editing a chapter, the Agent follows your [tool permission policies](/en/feature/agent#tool-permission-policies) to decide whether to ask for approval. When the turn finishes, click **View session changes** on the turn summary card (or the **View session changes** icon in the top-right corner of the chat bar) to inspect the diff. To undo the turn, hover over your message and click **Rollback to here** to restore the state before you sent it (see [Changes and rollback](/en/usage/changes-and-rollback)).
+  </Step>
+</Steps>
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Core concepts" icon="map" href="/en/getting_started/core-concepts">
+    See how each OpenFic module fits together and when to turn it on.
+  </Card>
+  <Card title="World Book" icon="book-open" href="/en/context/world-info">
+    Organize lore, locations, and items so the Agent can reference them in later chapters.
+  </Card>
+</Columns>

@@ -1,0 +1,77 @@
+---
+title: "Editor"
+---
+
+The center workspace opens chapters and notes in tabs. Chapters use a plain-text writing editor, while notes (along with characters and world book entries) use a Markdown editor. Each has its own toolbar and helper options.
+
+## Chapter editing and reading mode
+
+You can rename a chapter directly in the title bar at the top of the editor. The tab title updates immediately, and the left list updates after auto-save or a manual save. The chapter toolbar provides quick Chinese punctuation buttons (`，。！？：；‘ “`), indent/outdent, line break, find, find and replace, undo/redo, and save.
+
+- **Find and replace**: press `Ctrl + F` / `⌘ + F` for **Find**, or `Ctrl + H` / `⌘ + H` for **Find and replace**.
+- **Auto-save and manual save**: changes save automatically about 3 seconds after you stop typing. Press `Ctrl + S` / `⌘ + S` to save manually at important points.
+- **Reading mode**: click the **Reading Mode** icon at the **bottom-left of the editor status bar** to read chapters continuously. Progress appears at the bottom-right (for example, `Chapter 1 / 4`). Switch back to **Edit Mode** when you want to revise.
+
+<Frame>
+  ![Chapter reading mode view](/images/screenshot/guide-chapter-read-mode.png)
+</Frame>
+
+## Note edit, source, and reading modes
+
+Notes use Markdown, with toolbar actions for headings, bold/italic/underline, blockquotes, footnotes, lists, and code. Switch between three views from the **bottom-left of the editor status bar**:
+
+<table>
+  <colgroup>
+    <col width="100" />
+    <col width="425" />
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Mode</th>
+      <th>When to use</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>**Edit Mode**</td>
+      <td>Everyday writing; Markdown syntax renders live as you type</td>
+    </tr>
+    <tr>
+      <td>**Source Mode**</td>
+      <td>Checking or batch-editing raw Markdown markup</td>
+    </tr>
+    <tr>
+      <td>**Reading Mode**</td>
+      <td>Reviewing outlines or settings without accidental edits</td>
+    </tr>
+  </tbody>
+</table>
+
+## Writing helper options
+
+In **Settings** → **Editor**, turn these options on or off as needed:
+
+- **Auto-indent paragraphs** (chapter editor only): when you press Enter in a paragraph starting with two full-width spaces, adds the same indentation to the next paragraph.
+- **Auto-convert half-width punctuation** (chapter editor only): converts `, . ? ! : ; ( ) " '` to full-width punctuation as you type.
+- **Auto-complete paired symbols** (chapter editor only): inserts the closing half when you type `() [] {} "" '' （）【】「」『』《》“”‘’`.
+- **Show line numbers in chapter editor** / **Show line numbers in Markdown editor**: controls whether line numbers appear for explicit line breaks in each editor (automatically hidden in **Reading Mode**).
+
+## Multi-tab side-by-side writing
+
+Both the center editor and the right sidebar support multiple tabs:
+
+- **Lock a tab**: right-click a tab in the editor and choose **Lock** to keep it from being accidentally closed or replaced.
+- **Write with references open**: click `+` in the desktop right sidebar. Besides starting a new chat tab, you can open **Chapters**, **Notes**, **Characters**, or **World Book** entry tabs, all directly editable.
+- **Quick quotes**: in the **chapter editor**, select text, right-click, and choose **Add selection to chat** to insert the excerpt and its position into the chat input box. To reference a whole note, right-click it in the left list or tab bar and choose **Add to chat**.
+
+## Collaborative editing and runtime lock
+
+OpenFic enables collaborative editing by default across chapters, notes, characters, and world book entries. You can keep reading or typing in the editor while the Agent modifies content.
+
+When the Agent edits the same file you are modifying, the system resolves conflicts automatically, prioritizing your changes while preserving both sets of edits where possible.
+
+If you prefer to block edits while the Agent runs so nothing changes simultaneously, turn on **Lock editor operations while Agent is running** in **Settings** → **Session**. You cannot toggle this switch while an Agent session is running. If unsynced local collaborative drafts exist, turning it on shows an **Enable runtime lock?** confirmation dialog; confirming discards unmerged offline changes.
+
+<Warning>
+  If you see a **Collaboration disconnected** notice, click **Ignore** to keep writing (local changes sync once the connection returns), or click **Reconnect** to reconnect immediately.
+</Warning>

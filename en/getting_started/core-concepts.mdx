@@ -1,0 +1,35 @@
+---
+title: "Core concepts"
+---
+
+OpenFic splits long-form writing, story data, Agent collaboration, and customization into four areas. Start with basic model setup and turn on the rest as your manuscript grows.
+
+## Feature areas
+
+| Area | Included features | Purpose |
+| :--- | :--- | :--- |
+| **Writing content** | Projects, volumes and chapters, notes | Organize prose, outlines, and research. Lock notes to prevent Agent edits. |
+| **Context and memory** | Characters and relationship graph, World Book, summaries, retrieval index, context compaction | Track characters and lore while keeping long conversations accurate and within context limits. |
+| **Agent collaboration** | **Build** / **Plan**, `@` mentions, `/` commands, tool approvals, diff review, rollback, and branching | Draft and revise inside the workspace with full diff review and undo controls. |
+| **Customization and extensions** | Rules, quick prompts, skills, agents, prompts, web search, speech to text, plugins | Adjust style, reuse common instructions, and connect external services or tools. |
+
+## When to enable each feature
+
+| Stage | Recommended setup | Notes |
+| :--- | :--- | :--- |
+| Basic setup | [Connect a model provider](/en/getting_started/provider), [Configure models](/en/getting_started/model) | Set a **Default Model** and **Light Model** to write, chat, and generate session titles. |
+| Long-form context and memory | [Characters](/en/context/characters), [World Book](/en/context/world-info), [Memory and indexing](/en/context/memory) | Keep cast details, lore, and chapters consistent as your story grows. |
+| Style and workflow | [Rules and quick prompts](/en/customization/rules-and-prompts), [Skills](/en/feature/skill) | Add persistent constraints, reusable `/` prompts, or specialized writing reference docs. |
+| Advanced customization and extensions | [Agents](/en/feature/agent), [Prompt templates](/en/customization/prompt-templates), [Web search](/en/extensions/web-search), [Speech to text](/en/extensions/speech), [Plugins](/en/extensions/plugins) | Create custom agents, edit built-in prompts, or connect search, speech, and plugins. |
+
+## Customization layers
+
+Pick the configuration layer that matches the scope of your change:
+
+<Frame>
+  ![OpenFic customization layers diagram](/images/guide/customization-layers.png)
+</Frame>
+
+- **Rules and quick prompts**: Add global or project-scoped constraints in **Settings** → **Rules**, and save reusable `/` text instructions in **Settings** → **Quick prompts**.
+- **Skills**: Group writing guidelines and reference docs into a Skill. Enable it in **Settings** → **Skills** to call it with `/` in chat or assign it to specific agents.
+- **Agents, prompts, and plugins**: Use these when adding custom agents, tuning tool permissions, editing underlying system prompts, or integrating external features.

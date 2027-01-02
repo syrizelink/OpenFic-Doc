@@ -1,0 +1,47 @@
+---
+title: "Plugins"
+---
+
+Plugins add custom interfaces, shortcut tools, workflows, and external service integrations to OpenFic.
+
+## Install a plugin
+
+Open **Settings** → **Plugins** (marked **Experimental**). On your first visit, read the **Risk warning** and click **I understand the risks**.
+
+<Warning>
+  Plugins can run unrestricted code with the same file and network access as the OpenFic backend process. Install and enable plugins only from sources you trust.
+</Warning>
+
+When the list is empty, click **Install plugin package**. Once you have plugins installed, click the `+` (**Install plugin package**) icon button at the top of the list. You can install in two ways:
+
+- **Install from file**: Drag and drop or select a `.zip` plugin package (up to `20 MiB`).
+- **Install from remote repository**: Enter a public GitHub repository or branch URL (such as `https://github.com/owner/repo/tree/main`). The root directory must contain `plugin.json`.
+
+<Frame>
+  ![Plugin management, enable toggle, and configuration in Settings](/images/screenshot/plugin-quickstart-install.png)
+</Frame>
+
+## Enable, configure, and manage plugins
+
+Select an installed plugin to switch between these tabs in the detail panel (shown in this order):
+
+- **Overview** (shown only when the plugin provides documentation): View plugin docs and examples.
+- **Settings**: Edit plugin configuration fields and click **Save configuration**.
+- **Logs**: Filter logs by time range and line count, toggle **Follow** (on by default) and timestamps, download a `.log` file, or clear logs.
+- **Information**: View the plugin `ID`, **Current version**, **Author**, **Homepage**, and requested **Permissions**.
+
+<Frame>
+  ![Plugin log filter and troubleshooting panel](/images/screenshot/plugin-debug-logs.png)
+</Frame>
+
+The plugin list also supports these actions:
+
+- **Enable / disable**: Toggle the switch on each list item.
+- **Change load order**: Drag the handle on the left of an item, or right-click and choose **Move up**, **Move down**, **Move to top**, or **Move to bottom**.
+- **Reload plugin**: Right-click an item or click **Reload plugin** at the top right of the detail view to pick up local code changes without restarting OpenFic.
+- **Export package**: Right-click an item and choose **Export package**.
+- **Uninstall**: Right-click an item or click **Uninstall** at the top right. This deletes both the plugin directory and its data (`.data/<plugin_id>`).
+
+<Tip>
+  To build your own plugin, open the [Plugin development](/en/plugin-sdk/overview) docs from the navigation switcher.
+</Tip>

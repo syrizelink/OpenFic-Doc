@@ -1,0 +1,103 @@
+---
+title: "Custom tools"
+---
+
+Declaring the `agent.tools` permission lets a plugin register custom tools with the [Agent](/en/feature/agent) through `host.register_tool(...)`. These tools share the host's approval flow, change log, and frontend data refresh pipeline. A tool is only exposed to the model after you explicitly enable it in an Agent's tool list.
+
+## Register a tool
+
+```python
+host.register_tool(
+    name,
+    description,
+    schema,
+    handler,
+    *,
+    category,
+    display_name,
+    access_level="write",
+    icon=None,
+    title=None,
+    detail=None,
+)
+```
+
+| Parameter | Constraints and notes |
+| :--- | :--- |
+| `name` | Must match `^[a-z][a-z0-9_]{0,39}$`. Exposed to the model as `plugin_<id>_<name>` (hyphens `-` in the plugin ID become underscores `_`). |
+| `description` | Purpose text passed to the model. |
+| `schema` | Valid [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/schema) object. Top-level `type` must be `"object"`. External `$ref` values are disallowed. |
+| `handler` | `async def handler(context, params)`. Can return a string or any JSON-serializable object. |
+| `category` / `display_name` | Required non-empty strings used to group and label the tool in the **Capabilities** panel under **Settings** → **Agents**. |
+| `access_level` | `"write"` (default) or `"readonly"`. Used by the tool-permission approval flow. |
+| `icon` | Optional Lucide icon name or public image path inside `resources` (must follow the [icon requirements](/en/plugin-sdk/getting-started/project-structure#icon-rules)). |
+| `title` | Optional title for the tool-call card. Defaults to `display_name`. |
+| `detail` | Optional summary for the tool-call card: a string (up to `1024` characters) or a sync/async callable `(args, parsed_result) -> str \| None` (async timeout: `30s`). |
+
+<Note>
+  Plugin tools are not added to every Agent automatically. Enable the tool under **Settings** → **Agents** (which writes it to the Agent metadata's `plugin_tools` array) before the model can see and call it.
+</Note>
+
+## Execution and UI metadata
+
+The host runs plugin tools through the `PluginAgentTool` adapter:
+
+1. Acquires `host._lock` and verifies that the plugin is enabled and the tool is still registered.
+2. Validates model-supplied `params` with `jsonschema`.
+3. Builds a `PluginContext` with the active Agent runtime state, calls `handler(context, params)`, and commits the database transaction.
+4. Serializes non-string return values as UTF-8 JSON.
+5. Attaches `_openfic_plugin_tool` metadata (`plugin_id`, `icon`, `title`, `detail`) so the chat UI can render the tool card.
+
+## Call built-in tools
+
+Inside an active versioned Agent session, a plugin tool can reuse OpenFic's built-in tools through `context.agent.call_tool(name, arguments)`:
+
+- Requires the `agent.invoke` permission in addition to `agent.tools`.
+- Must run inside an active session that has both `current_revision_id` and `session_id`.
+- Allows built-in tools only (`plugin_*` names are rejected).
+- Preserves permission approvals, `chapter/note/world_entry/character` refresh hooks, and change records, while suppressing duplicate model callback output.
+
+## Full example
+
+```python main.py
+def format_detail(args, result):
+    if isinstance(result, dict):
+        return f"Project {args.get('project_id')}: {result.get('total_words', 0)} words"
+    return None
+
+
+async def count_words(context, params):
+    project_id = params["project_id"]
+    entities = await context.data.project_entities(project_id)
+    chapters = entities.get("chapters", [])
+    total = sum(int(ch.get("word_count") or 0) for ch in chapters)
+    return {
+        "project_title": entities["project"]["title"],
+        "chapter_count": len(chapters),
+        "total_words": total,
+    }
+
+
+def register(host):
+    host.register_tool(
+        name="count_words",
+        description="Count the chapters and total words in a project.",
+        schema={
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string", "description": "Project ID"},
+            },
+            "required": ["project_id"],
+            "additionalProperties": False,
+        },
+        handler=count_words,
+        category="Writing stats",
+        display_name="Count project words",
+        title="Word count",
+        icon="Target",
+        access_level="readonly",
+        detail=format_detail,
+    )
+```
+
+The matching `plugin.json` must declare `["agent.tools", "project.entities.read"]`.

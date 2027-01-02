@@ -1,0 +1,52 @@
+---
+title: "Skills"
+---
+
+A **Skill** packages reusable writing guidelines and workflows. Each Skill contains core instructions (`SKILL.md`) and optional reference docs. The Agent reads them only when a task calls for them, so they don't take up context in unrelated chats.
+
+<Warning>
+  OpenFic only recognizes Markdown files inside Skills. It does not import or execute scripts or other non-Markdown files.
+</Warning>
+
+## Enable and use skills
+
+OpenFic ships with built-in fiction-writing Skills adapted mainly from [oh-story-claudecode](https://github.com/zenstory-ai/oh-story-claudecode). **Built-in Skills are enabled globally by default, but none are assigned to any agent.**
+
+<Frame>
+  ![Skills management panel in Settings](/images/screenshot/guide-skills-settings.png)
+</Frame>
+
+1. **Check the global toggle**: Open **Settings** → **Skills**. The number badge next to each name shows how many agents have that skill enabled (initially `0`). Flip the toggle off to disable a skill globally.
+2. **Invoke in chat with `/`**: If a skill is globally enabled and complete, you can type `/` at the start of a line or after a space to pick and invoke it, **even when it isn't assigned to the current agent**.
+3. **Assign to an agent (optional)**: To let an agent load a skill on its own during matching tasks, go to **Settings** → **Agents**. Select an agent, check the skill under **Skills** (only globally enabled skills appear there), and click **Save** at the bottom.
+
+## Skill folder structure
+
+OpenFic recognizes this directory layout:
+
+```text
+skill-name/
+├── SKILL.md          # Required: name, summary, and core instructions
+└── references/       # Optional: extra reference docs (.md only)
+```
+
+Put core steps and judgment criteria in **Content**, and split long templates or example tables into separate reference docs. After activating a skill, the Agent reads the core instructions first and pulls in reference docs as needed. The detail view also lets you create, rename, edit, preview, and delete reference docs directly.
+
+## Create and fork skills
+
+Click the `+` (**New Skill**) icon button to the right of the search box in **Settings** → **Skills**, then fill in **Name**, **Summary**, and **Content**. Until all three fields are filled, the skill shows an **Incomplete** badge and its toggle stays locked. **New skills start disabled**, so turn the toggle on after filling them out.
+
+Built-in skills are read-only. You can't edit or delete them directly. To customize one, open its item menu and choose **Fork**. OpenFic creates an editable copy named `<name>- Fork` along with its reference docs. **Forked skills also start disabled.**
+
+## Import skills
+
+Click the **Import Skill** icon button to the right of the search box, then drag and drop or select a `.md` or `.zip` file:
+
+- **Single `.md` file**: If the Frontmatter contains non-empty `name` and `description` fields, OpenFic recognizes it as a Skill automatically. Otherwise it uses the filename as **Name**, puts the full file into **Content**, and marks it **Incomplete** (add a **Summary** to enable it).
+- **`.zip` archive**: The archive must contain `SKILL.md`. Only `.md` files inside a `references/` folder next to `SKILL.md` are imported as reference docs; non-`.md` files are ignored. If `SKILL.md` lacks standard Frontmatter, it still imports and is marked **Incomplete**.
+
+**Imported skills always start disabled**, whether you import `.md` or `.zip` and whether Frontmatter was detected. Turn the toggle on manually when you're ready to use it.
+
+<Note>
+  **Settings** → **Skills** is locked while an Agent session is running.
+</Note>

@@ -1,0 +1,93 @@
+---
+title: "Local storage"
+---
+
+OpenFic gives each plugin isolated persistence directories and read-only access to packaged static assets. Plugin data lives under `<OPENFIC_DATA_DIR>/plugins/.data/<plugin_id>/`. It survives upgrades and reloads, and is deleted when the plugin is uninstalled.
+
+## Storage namespaces
+
+| Namespace | Required permission | Location | Per-item limit | Total limit | Encrypted | Frontend read |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `storage` | `storage` | `.data/<id>/storage.json` | `4 MiB` | `8 MiB` | No | Allowed |
+| `secrets` | `secrets` | `.data/<id>/secrets.json` | `4 MiB` | `8 MiB` | Fernet | **`get` blocked** |
+| `files` | `files` | `.data/<id>/files/` | `4 MiB` | `40 MiB` | No | Allowed |
+| `assets` | `ui` | `resources` inside the plugin package | `3 MiB - 4 KiB` | Package limit | No (read-only) | Allowed |
+
+## Key-value storage (`storage`)
+
+Use `storage` for panel preferences, cached results, and lightweight state:
+
+- `get(key, default=None)`: returns the value for `key`, or `default` if missing.
+- `set(key, value)`: writes JSON-serializable data (`NaN` and `Infinity` are rejected). Keys must be non-empty strings up to `250` characters.
+- `delete(key)`: deletes `key` and returns a boolean indicating whether it existed.
+- `keys(prefix="")`: returns a sorted list of keys matching `prefix`.
+
+Every write replaces the file atomically through a temporary file (`.tmp` → target file) so a crash cannot corrupt the JSON.
+
+## Encrypted secret storage (`secrets`)
+
+`secrets` exposes the same method signatures as `storage`, encrypting values at rest with Fernet using a host-generated `.secret-key` file with `0600` permissions.
+
+- Backend Python can call `get`, `set`, `delete`, and `keys`.
+- The generic dispatch entry point `sdk_call` unconditionally rejects `secrets.get` (including `context.call("secrets.get", ...)` and frontend `window.OpenFic.secrets`) with `PermissionError`. Backend code must call `await context.secrets.get(...)` directly.
+- After authorization via [`context.oauth`](/en/plugin-sdk/data-and-services/http-and-oauth), the host stores the token payload under the `"oauth.tokens"` key.
+
+<Note>
+  Never return plaintext secrets read from `secrets.get()` to the frontend, write them to `storage`, or print them with `context.log()`.
+</Note>
+
+## Isolated file directory (`files`)
+
+Use `files` for larger UTF-8 text files such as export templates, glossaries, or cached documents:
+
+- `read(name)`: reads text content (up to `4 MiB` per file).
+- `write(name, text)`: atomically writes UTF-8 text (up to `4 MiB` per file, `40 MiB` total per plugin).
+- `delete(name)`: deletes the file (silently ignored if missing).
+- `list(name="")`: lists file names in the root or specified subdirectory.
+
+Paths must be valid relative POSIX paths. Traversing outside the plugin's own directory is blocked.
+
+## Public package resources (`assets`)
+
+`context.assets.read(name)` (`OpenFic.assets.read(name)` on the frontend) provides read-only access to static files listed in the package's `resources` allowlist. It requires the `ui` permission and returns:
+
+```json
+{
+  "name": "assets/template.txt",
+  "mime": "text/plain",
+  "base64": "..."
+}
+```
+
+Each asset read through the bridge cannot exceed `3 MiB - 4 KiB`.
+
+## Usage examples
+
+<Tabs>
+  <Tab title="Python backend">
+    ```python main.py
+    async def save_export_template(context, params):
+        name = params["name"]
+        content = params["content"]
+        await context.files.write(f"templates/{name}.md", content)
+        await context.storage.set("last_template", name)
+
+        token = await context.secrets.get("api_token")
+        return {"saved": name, "hasToken": bool(token)}
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts src/main.ts
+    import OpenFic from "@openfic/plugin-sdk";
+
+    await OpenFic.storage.set("layout", { split: 0.4 });
+    const layout = await OpenFic.storage.get("layout", { split: 0.5 });
+
+    // The frontend can only write, delete, or list secret key names
+    await OpenFic.secrets.set("api_token", "sk-example");
+    const keys = await OpenFic.secrets.keys();
+    console.log(layout, keys);
+    ```
+  </Tab>
+</Tabs>

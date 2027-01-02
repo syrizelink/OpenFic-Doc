@@ -1,0 +1,57 @@
+---
+title: "Remote access"
+---
+
+To open an OpenFic instance running on your computer or server from a phone, tablet, or another device, turn on password protection first, then expose it through a reverse proxy or the built-in remote tunnel.
+
+## Enable password protection
+
+Remote tunnels require password authentication so your novel data and model API keys are not exposed publicly.
+
+<Tabs>
+  <Tab title="Python CLI">
+    ```bash
+    OPENFIC_AUTH_PASSWORD="your-strong-password" openfic serve --host 0.0.0.0 --port 8000
+    ```
+  </Tab>
+  <Tab title="Docker">
+    ```bash
+    docker run -d -p 8000:8000 -v "openfic:/data" \
+      -e OPENFIC_AUTH_PASSWORD="your-strong-password" \
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest
+    ```
+  </Tab>
+  <Tab title=".env file">
+    Add the following line to your data directory (`~/.openfic/.env` by default):
+
+    ```dotenv
+    OPENFIC_AUTH_PASSWORD=your-strong-password
+    ```
+  </Tab>
+</Tabs>
+
+Once enabled, opening OpenFic prompts for the password. Check **Trust this device** to stay signed in for `30 days`; otherwise, login lasts only for the current browser session.
+
+## Use the built-in remote tunnel
+
+<Note>
+  Remote Tunnel is experimental. Starting a tunnel requires two conditions: `OPENFIC_AUTH_PASSWORD` must be set on the backend (restart the service after adding it), and built frontend assets must be available (included by default in PyPI and Docker releases).
+</Note>
+
+Open **Settings** → **Remote Tunnel** and select `Cloudflare` or `Ngrok` as the provider. If the server does not detect `cloudflared` or `ngrok` yet, the panel shows an **Installation instructions** link and a **Refresh** icon button. Install the client, then click **Refresh**.
+
+<Frame>
+  ![Remote tunnel configuration panel in settings](/images/screenshot/guide-tunnels-settings.png)
+</Frame>
+
+With `Cloudflare`, you can choose between two options under **Mode**:
+
+| Mode | Description |
+| :--- | :--- |
+| **Quick tunnel** | Generates a temporary public URL in one click, suited for occasional access or writing on your phone |
+| **Managed tunnel (token)** | Uses your **Public hostname** (bare hostname such as `openfic.example.com`, without `https://` or a path) and **Cloudflare tunnel token** (stored encrypted) for a stable, long-term address |
+
+`Ngrok` does not show a mode selector; configure the Authtoken from the Ngrok Dashboard on the server first.
+
+After clicking **Start tunnel** and seeing **Connected**, you can click **Copy URL**, **Open link**, or **Show QR code** to scan from your phone. Scanning opens the login page (or jumps straight into the workspace if **Trust this device** is already saved on that device).

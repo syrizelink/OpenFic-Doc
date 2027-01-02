@@ -1,0 +1,113 @@
+---
+title: "Connect a model provider"
+---
+
+<Note>
+  OpenFic configures **providers** and **models** separately. Connect a provider first, then create models under it.
+</Note>
+
+OpenFic uses the built-in [models.dev catalog](https://models.dev/) to support providers such as OpenAI, Anthropic, and OpenRouter. Enter your API key and you are ready to go.
+
+Any service compatible with OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Gemini Generative Language APIs, including local model servers, can connect through a custom Base URL.
+
+## Connect a provider
+
+<Note>
+  Have an API key from your target provider ready before you start.
+</Note>
+
+<Steps>
+  <Step title="Open the Providers page">
+    Click **Settings** at the bottom of the left sidebar, then select **Providers**.
+
+    <Frame>
+      ![Provider Empty](/images/screenshot/provider-empty.png "Provider Empty")
+    </Frame>
+  </Step>
+  <Step title="Add a connection">
+    Click **New Connection** and fill in the dialog:
+
+    - **Name**: Optional label to distinguish multiple connections from the same source. If left blank, OpenFic shows the provider name or Base URL.
+    - **Provider Type**: Choose your provider from the dropdown. If the service is not in the built-in catalog, pick one of the custom types below and enter a **Service URL**:
+      - `OpenAI Compatible`: Uses the [OpenAI Chat Completions API](https://developers.openai.com/api/reference/chat-completions/overview).
+      - `OpenAI Compatible (Responses)`: Uses the [OpenAI Responses API](https://developers.openai.com/api/reference/responses/overview).
+      - `Anthropic Compatible`: Uses the [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages).
+      - `Gemini Compatible`: Uses the [Gemini Generative Language API](https://ai.google.dev/gemini-api/docs).
+
+    <Frame>
+      ![Provider Create](/images/screenshot/provider-create.png "Provider Create")
+    </Frame>
+  </Step>
+  <Step title="Validate the connection">
+    Click **Validate Connection** to test whether the service is reachable.
+
+    Validation calls the provider's model list endpoint according to its protocol (`<BASE_URL>/models` for most OpenAI-compatible services, `<BASE_URL>/v1beta/models` for `Gemini Compatible`, and normalized `/v1/models` for `Anthropic Compatible`).
+
+    <Warning>
+      Validation results are advisory only. Some providers do not expose a model list endpoint or do not check the API key on that endpoint. A failed check does not guarantee chat will fail, and a passed check does not guarantee inference will succeed.
+    </Warning>
+
+    <Frame>
+      ![Provider Validate](/images/screenshot/provider-validate.png "Provider Validate")
+    </Frame>
+  </Step>
+</Steps>
+
+### Custom request headers (optional)
+
+The **Request Headers (Optional)** section only appears for custom compatible types (`OpenAI Compatible`, `OpenAI Compatible (Responses)`, `Anthropic Compatible`, and `Gemini Compatible`). To send extra HTTP headers, click the `+` (**Add request header**) icon button on the right and enter each `Header Name` and `Value`.
+
+## Sign in with OAuth
+
+In addition to API keys, OpenFic supports signing in with a ChatGPT account through `OpenAI Codex`:
+
+<Steps>
+  <Step title="Select OpenAI Codex">
+    In **Settings** → **Providers**, click **New Connection**. Open the **Provider Type** dropdown and select **OpenAI Codex** under the **Built-in** group.
+
+    If you have already saved an account or workspace, pick it from **Saved account or workspace**, or choose **Use another account or workspace (new registration)**. Then click **Sign in with ChatGPT**.
+  </Step>
+  <Step title="Authorize in your browser">
+    Sign in to ChatGPT and approve access. When the OpenFic backend runs on the same machine and your browser can reach the `127.0.0.1` callback port, the connection finishes automatically.
+  </Step>
+  <Step title="Paste the callback URL for remote deployments">
+    If the OpenFic backend runs on a remote server or another network, the redirect to `http://127.0.0.1:<port>/api/v1/openai-codex/auth/callback?...` will fail to connect in your browser because no OpenFic service is listening locally.
+
+    Copy the **full URL** from your browser's address bar. Return to the dialog, expand **Enter callback URL manually**, paste it into **Full callback URL**, and click **Complete authorization**.
+
+    <Warning>
+      The callback URL contains a one-time authorization code. Do not share it. Each authorization expires after 10 minutes.
+    </Warning>
+  </Step>
+</Steps>
+
+If you prefer the CLI, you can authorize on a local machine and import the encrypted credential file into a remote instance (you will be prompted to set and enter a transfer passphrase):
+
+```bash
+# Generate an encrypted credential file on a local machine with a browser
+openfic openai-codex auth
+
+# Import the generated .ofc file into the target OpenFic instance
+openfic openai-codex import --input /path/to/openai-codex-credential.ofc
+```
+
+Manage saved OAuth accounts here:
+
+- **Reauthorize**: Click the edit icon next to the `OpenAI Codex` connection in the provider list, then click **Reauthorize** in the **Edit Connection** dialog.
+- **Delete saved account**: Click **New Connection**, select **OpenAI Codex**, open **Saved account or workspace**, and click the delete icon next to the account. Deleting the account also removes its linked connection and makes any models relying on it unavailable.
+
+## Edit a provider
+
+After creation, **Provider Type** is locked and cannot be changed:
+
+- Custom compatible providers let you edit **Name**, **Service URL**, **API Key**, and **Request Headers (Optional)**.
+- Built-in catalog providers let you edit **Name** and **API Key**.
+- `OpenAI Codex` connections only support **Reauthorize**. You cannot edit their name, API key, or headers.
+
+<Note>
+  When editing a connection, **Validate Connection** uses the values currently in the form rather than masked saved API keys or headers. Enter full new values first if you want to revalidate.
+</Note>
+
+## Delete a provider
+
+Deleting a provider does not remove the models created under it. Delete those leftover models manually to avoid call errors.

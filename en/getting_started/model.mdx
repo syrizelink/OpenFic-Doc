@@ -1,0 +1,109 @@
+---
+title: "Configure models"
+---
+
+<Note>
+  Before creating a model, connect at least one provider under **Settings** → **Providers**.
+</Note>
+
+To start writing, create 1–2 language models (LLMs) and assign a **Default Model** and a **Light Model**. You only need embedding and rerank models if you write long-form fiction and turn on retrieval indexing.
+
+<Frame>
+  ![Model settings page showing Default Model and Light Model configuration](/images/screenshot/guide-model-settings.png)
+</Frame>
+
+OpenFic pulls metadata for common models (context length, output limits, pricing, and tool-calling support) from the built-in [models.dev catalog](https://models.dev/). For `OpenAI Compatible`, `OpenAI Compatible (Responses)`, and `Gemini Compatible` connections, metadata still matches automatically if the normalized Service URL matches a catalog provider. For private or proxy endpoints that do not match, fill in those fields manually.
+
+## Create a model
+
+<Steps>
+  <Step title="Open the Models page">
+    Click **Settings** at the bottom of the left sidebar, then select **Models**.
+  </Step>
+  <Step title="Add a model">
+    Click **New Model** and fill in the dialog:
+
+    - **Model Name**: Unique display name for this model. If left blank, it fills automatically once you pick a model.
+    - **Task Type**: Choose what the model is used for. Each type maps to the **Language Models**, **Embedding Models**, or **Rerank Models** tab:
+
+    <AccordionGroup>
+      <Accordion title="Language Model (LLM)">
+        The main model type for Agent chats and writing tasks, including prose continuation, setting edits, session title generation, context compaction, and summaries.
+      </Accordion>
+
+      <Accordion title="Embedding Model">
+        Generates vectors for chapter retrieval indexing. Changing the embedding model used by an index invalidates existing vectors and requires a rebuild.
+      </Accordion>
+
+      <Accordion title="Rerank Model">
+        Re-scores candidate snippets after the embedding pass, which usually improves accuracy on complex queries. Rerank models do not build the index, so switching them does not require a rebuild.
+      </Accordion>
+    </AccordionGroup>
+
+    - **Provider**: Select the source provider. The dropdown shows each provider's custom name (or URL if unnamed).
+    - **Model**: Shows catalog matches by default. If a newer model is missing, click the **Fetch Remote** icon button on the right side of the search bar. If the service has no model list endpoint, type the model ID and select **Use `<modelId>` as selected model**.
+
+    <Note>
+      A tool-calling warning icon next to a model means the catalog marks it as possibly lacking tool-call support. Using it as an Agent model may prevent it from reading or editing chapters and settings.
+    </Note>
+
+    - **Dimensions** (embedding models only): Appears at the top level of the form. Enter it manually or click **Auto-detect**.
+  </Step>
+  <Step title="Set metadata (optional)">
+    <Note>
+      The collapsible **Metadata** section only appears for language models (LLMs).
+    </Note>
+
+    - **Context Length** (tokens): Sets the available context window (default `128000`). Session usage percentages and auto-compaction thresholds are calculated from this value.
+    - **Maximum Output Length** (max tokens): Auto-fills from the catalog when available. Leave blank to use the model default.
+    - Pricing (`$` / M tokens): **Input Price**, **Output Price**, **Cache Read Price**, and **Cache Write Price** estimate session cost.
+  </Step>
+  <Step title="Set advanced parameters (optional)">
+    <Warning>
+      Some providers ignore or reject certain advanced parameters. Leave them at their defaults if you are unsure.
+    </Warning>
+
+    <Note>
+      Advanced parameters apply only to language models (LLMs).
+    </Note>
+
+    - `Temperature`: Controls reply variation. Lower values are steadier, higher values more varied; `0` usually yields the same output for the same input.
+    - `Top P`: Limits sampling to tokens whose cumulative probability reaches `P`.
+    - `Top K`: Caps candidate tokens per step. `1` always picks the top token; `0` disables the limit.
+    - `Min P`: Sets a minimum probability threshold relative to the highest-probability candidate.
+    - `Top A`: Dynamically narrows the candidate pool based on the top token's probability.
+    - `Frequency Penalty`: Penalizes tokens based on how often they appear in the input to reduce repetition.
+    - `Presence Penalty`: Penalizes tokens that have already appeared, regardless of count.
+    - `Repetition Penalty`: Lowers the chance of repeating the same token. High values can make prose incoherent.
+
+    See [API Parameters](https://openrouter.ai/docs/api_reference/parameters) for details.
+  </Step>
+  <Step title="Validate the model (LLM only)">
+    <Warning>
+      Validation sends a short live request to the model and incurs a small amount of usage.
+    </Warning>
+
+    Only **language models (LLMs)** support validation. After creating the model, click the **Validate model connection** plug icon on its row. The button turns green when the check passes.
+  </Step>
+</Steps>
+
+## Assign default models
+
+At the top of **Settings** → **Models**, assign the first two slots. Once a model is selected, a **reasoning effort** dropdown (`Auto`, `Low`, `Medium`, `High`, `Xhigh`, `Max`) appears beside it:
+
+| Slot | Location | Purpose | Required |
+| :--- | :--- | :--- | :--- |
+| **Default Model** | **Settings** → **Models** | Default model for Agent chats. You can override it per session or per agent. | Yes |
+| **Light Model** | **Settings** → **Models** | Background tasks such as title generation and summaries. Those tasks fail if unset. | Yes (can match the default model) |
+| **Embedding model** / **Rerank model** | **Settings** → **Index** → **Global settings** | Chapter retrieval indexing. See [Memory and indexing](/en/context/memory). | Only when indexing is enabled |
+
+## Built-in models
+
+OpenFic bundles a pair of lightweight local indexing models powered by [FastEmbed](https://qdrant.github.io/fastembed/) so you can run basic retrieval without an extra API:
+
+- `bge-small-zh-v1.5` (Embedding model, `512` dimensions, ~`90 MB`)
+- `ms-marco-MiniLM-L-6-v2` (Rerank model, ~`80 MB`)
+
+Model files are not shipped inside the installer. The first time you select one, OpenFic downloads and caches it under `<OPENFIC_DATA_DIR>/fastembed_cache`. Downloads try Google Cloud Storage (GCS) first and fall back to HuggingFace if unavailable. On restricted networks, set `HTTP_PROXY` / `HTTPS_PROXY`. Indexing tasks wait until the download finishes.
+
+Because these models are small, they struggle with subtle semantic matching across long texts or complex contexts. For higher retrieval quality, add a cloud embedding or rerank model in **Settings** → **Models** and switch to it in **Settings** → **Index**. You can also browse free embedding models on [OpenRouter](https://openrouter.ai/models?output_modalities=embeddings&max_price=0).

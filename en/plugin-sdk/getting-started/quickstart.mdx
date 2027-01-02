@@ -1,0 +1,344 @@
+---
+title: "Quickstart"
+---
+
+Build the `writing-tracker` sample plugin to learn how to write a manifest, implement backend commands, check the package, and install it. The plugin does two things:
+
+- Adds an extension page accessible from the left sidebar that displays the active project's chapter count, total word count, and progress toward a word count target, along with a persistent writing memo.
+- Adds a target word count indicator to the editor bottom status bar. Clicking it shows the active document's title and character count in a toast notification.
+
+It uses declarative UI with just two files (`plugin.json` and `main.py`) and requires no frontend build step.
+
+## Prerequisites
+
+- A running OpenFic instance. See [Python installation](/en/installation/python) or [Desktop app](/en/installation/desktop).
+- Python 3.12 or 3.13 to run `openfic plugin` commands.
+- Optional: Node.js and `@openfic/plugin-devtools` from the OpenFic repository if you want to check declarative CSS offline. See [Scoped CSS](/en/plugin-sdk/ui/scoped-css-and-devtools).
+
+## Build the plugin
+
+<Steps>
+  <Step title="Create the plugin directory">
+    OpenFic does not require fixed `backend/` or `frontend/` folders. Every path resolves relative to `plugin.json`. Create a directory with two files:
+
+    ```lines
+    writing-tracker/
+    ├── plugin.json    # Manifest, capabilities, views, and settings
+    └── main.py        # Backend entry point registering render and action commands
+    ```
+
+    <Note>
+      The installed directory name must match the `id` in `plugin.json`. This example uses `writing-tracker` for both.
+    </Note>
+  </Step>
+
+  <Step title="Write plugin.json">
+    Declare metadata, the entry point, capabilities, a setting, and two views in `writing-tracker/plugin.json`:
+
+    ```json plugin.json
+    {
+      "id": "writing-tracker",
+      "name": "Writing Goals & Memo",
+      "version": "0.1.0",
+      "api_version": 1,
+      "description": "Track project word count targets with a persistent writing memo and an editor status bar indicator.",
+      "entry": "main.py",
+      "capabilities": [
+        "ui",
+        "storage",
+        "project.entities.read",
+        "editor.read"
+      ],
+      "settings": [
+        {
+          "key": "daily_target",
+          "label": "Word target",
+          "type": "integer",
+          "default": 2000,
+          "minimum": 100,
+          "maximum": 100000,
+          "description": "Target word count used to calculate panel progress."
+        }
+      ],
+      "views": [
+        {
+          "id": "panel",
+          "title": "Writing Goals",
+          "slot": "sidebar.extensions",
+          "renderer": "declarative",
+          "render": "ui.render",
+          "action": "ui.action"
+        },
+        {
+          "id": "progress-status",
+          "title": "Show current document word count",
+          "slot": "editor.statusbar",
+          "renderer": "declarative",
+          "presentation": "action",
+          "status": "ui.status",
+          "action": "ui.status_click"
+        }
+      ]
+    }
+    ```
+
+    - `capabilities`: `ui` enables declarative views and toast notifications, `storage` saves the memo, `project.entities.read` reads project and chapter word counts, and `editor.read` reads the active editor content.
+    - `settings`: Defines the integer setting `daily_target`. OpenFic generates the form and enforces min/max bounds under **Settings** → **Plugins**.
+    - `views`: Declares the extension page `panel` and the editor status bar button `progress-status`. See [Manifest and capabilities](/en/plugin-sdk/fundamentals/manifest-and-capabilities) for the full field spec.
+  </Step>
+
+  <Step title="Write main.py">
+    Implement four async command handlers and register them inside `register(host)` in `writing-tracker/main.py`:
+
+    ```python main.py
+    """OpenFic sample plugin: writing goals and memo."""
+
+
+    def node(kind, children=None, **props):
+        return {"type": kind, "props": props, "children": children}
+
+
+    async def _project_stats(context, project_id):
+        if not project_id:
+            return None
+        entities = await context.data.project_entities(project_id)
+        chapters = entities.get("chapters", [])
+        total_words = sum(int(ch.get("word_count") or 0) for ch in chapters)
+        return {
+            "title": entities["project"]["title"],
+            "chapter_count": len(chapters),
+            "total_words": total_words,
+        }
+
+
+    async def render(context, params):
+        target = int(context.settings.get("daily_target", 2000))
+        view_context = params.get("context") or {}
+        project_id = view_context.get("projectId")
+        memo = await context.storage.get("memo", "")
+        stats = await _project_stats(context, project_id)
+
+        summary_children = []
+        if stats is None:
+            summary_children.append(
+                node("Text", "Open a project to see chapter and word count stats.", size="2", color="gray")
+            )
+        else:
+            ratio = min(100, round(stats["total_words"] * 100 / max(target, 1)))
+            summary_children.extend(
+                [
+                    node("Heading", stats["title"], size="4"),
+                    node(
+                        "Flex",
+                        [
+                            node("Badge", f"{stats['chapter_count']} chapters", color="gray"),
+                            node("Badge", f"{stats['total_words']} / {target} words", color="blue"),
+                        ],
+                        gap="2",
+                    ),
+                    node("Progress", label="Goal progress", value=ratio),
+                ]
+            )
+
+        return {
+            "tree": node(
+                "Flex",
+                [
+                    node(
+                        "Card",
+                        node("Flex", summary_children, direction="column", gap="2"),
+                        style={"padding": "16px"},
+                    ),
+                    node("Separator", size="4"),
+                    node("Heading", "Writing memo", size="3"),
+                    node(
+                        "Input",
+                        key="memo",
+                        label="Memo",
+                        placeholder="Jot down chapter ideas or to-dos, press Enter to save...",
+                        value=memo,
+                        onInput="memo_input",
+                        onSubmit="memo_submit",
+                    ),
+                    node(
+                        "Flex",
+                        [
+                            node("Text", "Saves automatically as you type, or press Enter.", size="1", color="gray"),
+                            node(
+                                "Button",
+                                label="Clear memo",
+                                variant="soft",
+                                onPress="clear_memo",
+                                style={"flexShrink": 0},
+                            ),
+                        ],
+                        align="center",
+                        justify="between",
+                        gap="2",
+                    ),
+                ],
+                direction="column",
+                gap="3",
+                style={"maxWidth": "640px", "margin": "0 auto", "padding": "24px"},
+            )
+        }
+
+
+    async def action(context, params):
+        action_id = params["id"]
+        if action_id == "memo_input":
+            await context.storage.set("memo", str(params.get("value") or ""))
+            context.invalidate_ui(params.get("viewId"))
+            return None
+        if action_id == "memo_submit":
+            await context.storage.set("memo", str(params.get("value") or ""))
+            context.invalidate_ui(params.get("viewId"))
+            return {
+                "effects": [
+                    {"method": "ui.toast", "params": {"text": "Writing memo saved"}}
+                ]
+            }
+        if action_id == "clear_memo":
+            await context.storage.set("memo", "")
+            context.invalidate_ui(params.get("viewId"))
+            return {
+                "effects": [
+                    {"method": "ui.toast", "params": {"text": "Writing memo cleared"}}
+                ]
+            }
+        raise ValueError(f"Unknown action: {action_id}")
+
+
+    async def status(context, params):
+        target = int(context.settings.get("daily_target", 2000))
+        return {
+            "items": [
+                {"type": "icon", "name": "Target"},
+                {"type": "text", "text": f"Target {target} words"},
+            ]
+        }
+
+
+    async def status_click(context, params):
+        action_id = params["id"]
+        if action_id == "progress-status":
+            return {
+                "effects": [{"method": "editor.read"}],
+                "next": "show_editor_count",
+            }
+        if action_id == "show_editor_count":
+            values = params.get("value") or []
+            snapshot = values[0] if values and isinstance(values[0], dict) else {}
+            title = snapshot.get("title") or "Untitled"
+            char_count = len(snapshot.get("content") or "")
+            return {
+                "effects": [
+                    {
+                        "method": "ui.toast",
+                        "params": {"text": f"\"{title}\" currently has {char_count} characters"},
+                    }
+                ]
+            }
+        raise ValueError(f"Unknown status action: {action_id}")
+
+
+    def register(host):
+        host.register_command("ui.render", render)
+        host.register_command("ui.action", action)
+        host.register_command("ui.status", status)
+        host.register_command("ui.status_click", status_click)
+    ```
+
+    Three implementation notes:
+
+    - **Entry point**: Backend entry files must export `register(host)`, which can be sync or async. To clean up resources on disable or reload, call `host.on_dispose(callback)` or export `deactivate()`. See [Lifecycle and context](/en/plugin-sdk/fundamentals/lifecycle-and-context).
+    - **Refreshing views**: After writing to `context.storage`, call `context.invalidate_ui(view_id)` so the frontend refetches the render tree. See [Events and sync](/en/plugin-sdk/fundamentals/events-and-sync#view-refresh-and-data-sync). Omitting `view_id` refreshes every declarative view and status bar item belonging to the plugin.
+    - **Calling host APIs**: Backend commands cannot read browser editor state directly. Return `effects` to delegate those calls to the frontend (full list in [UI Effects](/en/plugin-sdk/reference/ui-effects)). In `status_click`, returning `editor.read` with `next: "show_editor_count"` tells the host to execute `editor.read`, then call the same action command again with the results array in `params["value"]`, which then returns `ui.toast`. Each action supports up to 4 batches and up to 16 `effects` per batch.
+
+    <Frame>
+      ![Sequence diagram of two-step effects and next continuation](/images/plugin-sdk/effects-sequence.png)
+    </Frame>
+
+    <Tip>
+      Icon names like `Target` come from built-in [Lucide Icons](https://lucide.dev/icons/). Query `GET /api/v1/plugins/catalogue` for the complete list of components and icons.
+    </Tip>
+  </Step>
+
+  <Step title="Check and pack">
+    Run `openfic plugin check` to validate the manifest, registered commands, component props, and capabilities, then build the archive with `openfic plugin pack`:
+
+    <CodeGroup>
+      ```bash Static check
+      openfic plugin check ./writing-tracker
+      ```
+
+      ```bash Output JSON report
+      openfic plugin check ./writing-tracker --json
+      ```
+
+      ```bash Pack as ZIP
+      openfic plugin pack ./writing-tracker --output ./dist/writing-tracker-0.1.0.zip
+      ```
+    </CodeGroup>
+
+    For flags such as `--ui`, `--run-checks`, `--strict`, and `--json`, see [CLI commands](/en/plugin-sdk/reference/cli).
+
+    <Note>
+      By default, `openfic plugin check` runs offline static analysis without importing or executing plugin code. Because this example has no UI fixture, it emits one `ui.dynamic` warning while still passing (`ok: true`). `openfic plugin pack` runs the same checks first, then builds the ZIP while skipping directories like `.git`, `node_modules`, and `__pycache__`. You can customize filtering in [`plugin.dev.json`](/en/plugin-sdk/getting-started/project-structure#development-config-plugindevjson).
+    </Note>
+  </Step>
+
+  <Step title="Install and test">
+    1. Open OpenFic and go to **Settings** → **Plugins**. The first time you open it, read the **Risk warning** and click **I understand the risks**.
+    2. Upload `writing-tracker-0.1.0.zip`. If the plugin is published in a public GitHub repository, you can also enter the repository URL.
+    3. Check the requested permissions on the plugin's **Information** tab.
+    4. Click **Enable** on **Writing Goals & Memo**, adjust **Word target** in the plugin settings, and click **Save configuration**.
+
+    <Frame>
+      ![Enabling and configuring Writing Goals & Memo in plugin settings](/images/screenshot/plugin-quickstart-install.png)
+    </Frame>
+
+    Click the **Extensions** icon in the left sidebar to open **Writing Goals**, view chapter counts and word count progress, and save a memo:
+
+    <Frame>
+      ![Writing Goals extension page with a saved memo](/images/screenshot/plugin-quickstart-panel.png)
+    </Frame>
+
+    Open any chapter and the editor bottom status bar displays `Target 2000 words`:
+
+    <Frame>
+      ![Plugin item in the editor bottom status bar](/images/screenshot/plugin-quickstart-statusbar.png)
+    </Frame>
+
+    Click the status bar item to trigger `editor.read` and `ui.toast` with the active document's character count:
+
+    <Frame>
+      ![Character count toast shown after clicking the status bar item](/images/screenshot/plugin-quickstart-toast.png)
+    </Frame>
+
+    After changing plugin code, click **Reload plugin** on the management page, or open the **Logs** tab to filter by time range, download the log file, and inspect errors.
+
+    <Info>
+      For plugins with [Iframe views](/en/plugin-sdk/ui/iframe-and-sdk), do not hardcode a `sdk.js` path in HTML. OpenFic injects the script into `<head>` when serving the page. In TypeScript projects, install `packages/plugin-sdk` from the OpenFic repository to get `window.OpenFic` type definitions.
+    </Info>
+  </Step>
+</Steps>
+
+## Next steps
+
+<Columns cols={2}>
+  <Card
+    title="Project structure"
+    icon="folder-tree"
+    href="/en/plugin-sdk/getting-started/project-structure"
+  >
+    Learn directory conventions, `plugin.dev.json`, and the TypeScript and CSS tooling.
+  </Card>
+  <Card
+    title="CLI and debugging"
+    icon="terminal"
+    href="/en/plugin-sdk/getting-started/cli-and-debugging"
+  >
+    Explore `openfic plugin` diagnostics, atomic update rollbacks, and log troubleshooting.
+  </Card>
+</Columns>

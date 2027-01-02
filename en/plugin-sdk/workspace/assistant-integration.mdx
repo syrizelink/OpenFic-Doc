@@ -1,0 +1,104 @@
+---
+title: "Assistant integration"
+---
+
+Use `assistant.fill` or `assistant.quote` to send content into the right-sidebar Agent chat input. They fit different workflows and have different permissions and execution paths.
+
+| Aspect | `assistant.fill` | `assistant.quote` |
+| :--- | :--- | :--- |
+| **Required permissions** | `ui` | `ui` + `selection.read` |
+| **Entry point** | `window.OpenFic.assistant.fill` or declarative `effects` | Declarative `effects`, or `OpenFic.call("host.assistant.quote", ...)` from an Iframe overlay opened via [`menu.selection`](/en/plugin-sdk/ui/slots-and-overlays#selection-menu) |
+| **Inserted content** | Plain text | Structured `<of-mention kind="selection">` quote tag (including plugin prompt and metadata) |
+| **Target conversation** | Active conversation (auto-expands the right sidebar) | Project conversation tab specified by `selection.target` in the [SelectionSnapshot](/en/plugin-sdk/workspace/editor-operations#selectionsnapshot-structure) |
+| **Send-time check** | None | Backend re-checks that the plugin is still enabled before sending |
+
+## Fill plain text with assistant.fill
+
+`assistant.fill` appends a draft, instruction, or summary directly into the active Agent input box. The host expands the right sidebar and appends the text after about `100ms`. Empty or whitespace-only strings are ignored. On pages without a chat sidebar (such as **Settings** or a standalone extension view), the call is a no-op.
+
+<Tabs>
+  <Tab title="Declarative effects">
+    ```python
+    return {
+        "effects": [
+            {"method": "assistant.fill", "params": {"text": "Check the foreshadowing continuity in this chapter."}}
+        ]
+    }
+    ```
+  </Tab>
+
+  <Tab title="Iframe SDK">
+    ```ts
+    await window.OpenFic.assistant.fill("Check the foreshadowing continuity in this chapter.");
+    ```
+  </Tab>
+</Tabs>
+
+## Quote a selection with assistant.quote
+
+When a user selects text in any declared [`selectionSources`](/en/plugin-sdk/ui/slots-and-overlays#selection-menu) region (`chapter`, `note`, `character`, `world-info`, `agent-message`, or `agent-input`) and triggers a `menu.selection` action, `assistant.quote` inserts that selection together with a custom prompt into the project's Agent input box.
+
+<Frame>
+  ![OpenFic assistant.quote insertion and send-time expansion flow](/images/plugin-sdk/assistant-quote-flow.png)
+</Frame>
+
+### Parameters and limits
+
+| Parameter | Type | Limits and notes |
+| :--- | :--- | :--- |
+| `prompt` | `string` | Required. Accepts an empty string `""` and up to `4,000` characters. When non-empty, expanded ahead of the quote block on send. |
+| `position` | `"end" \| "last-caret"` | Optional. Defaults to `"end"` (appends to the end of the input). `"last-caret"` inserts at the previous caret position. |
+
+Execution constraints:
+
+- The selection context must contain `selection.target`, meaning an active conversation tab exists in the right sidebar for the current project. Otherwise the host throws `No matching Agent conversation is available`. Unlinked `world-info` selections omit `target`. If the target conversation tab was closed or unmounted, the host throws `The selected Agent conversation is no longer available`. On success, the host activates the target conversation tab and expands the right sidebar.
+- The serialized `<of-mention>` tag cannot exceed `48,000` characters. Larger payloads throw `Selection is too large to quote`.
+- When the user clicks send, backend `expand_quotes()` parses `plugin_data` from the tag and checks that the referenced `pluginId` still exists and is enabled. If it was disabled or uninstalled, the request fails with `Quote plugin is unavailable`.
+- After validation, the quote expands into `<of-mention kind="selection" label="...">{text}</of-mention>` for the model context. Non-empty prompts are prepended as `{prompt}\n\n`. When `source.kind === "chapter"` and `source.id` is present, a `chapter_id` attribute is attached.
+
+### Full example
+
+This plugin registers a selection menu action that sends a selected chapter or note passage to the Agent input box along with a polishing prompt:
+
+```json plugin.json
+{
+  "id": "style-quoter",
+  "name": "Style Polish Quote",
+  "version": "0.1.0",
+  "api_version": 1,
+  "entry": "main.py",
+  "capabilities": ["ui", "selection.read"],
+  "views": [
+    {
+      "id": "quote-polish",
+      "title": "Send to chat to polish",
+      "slot": "menu.selection",
+      "renderer": "declarative",
+      "presentation": "action",
+      "icon": "WandSparkles",
+      "selectionTriggers": ["selection", "contextmenu"],
+      "selectionSources": ["chapter", "note"],
+      "action": "selection.quote"
+    }
+  ]
+}
+```
+
+```python main.py
+async def quote_polish(context, params):
+    return {
+        "effects": [
+            {
+                "method": "assistant.quote",
+                "params": {
+                    "prompt": "Polish the pacing and word choice of the following passage without changing its meaning or point of view:",
+                    "position": "last-caret",
+                },
+            }
+        ]
+    }
+
+
+def register(host):
+    host.register_command("selection.quote", quote_polish)
+```

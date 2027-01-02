@@ -1,0 +1,194 @@
+---
+title: "Manifest and capabilities"
+---
+
+Every OpenFic plugin package must contain a `plugin.json` file at the root declaring metadata, entry point, public resources, views, settings, and required capabilities.
+
+## Package requirements
+
+Packages installed from a local ZIP upload or a public GitHub repository must follow these rules:
+
+| Item | Limit or rule |
+| :--- | :--- |
+| Manifest location | `plugin.json` must sit at the root. Installing from a GitHub archive strips the top-level repository directory automatically. |
+| Directory layout | Fixed `backend/` or `frontend/` directories are not required. All paths resolve relative to `plugin.json`. |
+| Path format | Relative POSIX paths only. Absolute paths, `..`, backslashes `\`, colons `:`, and null bytes `\0` are forbidden. |
+| Archive size | `1 B` to `20 MiB`. |
+| Extracted size | Up to `40 MiB`. |
+| Entry count | Up to `512` files when packing; up to `512` archive entries (including directory entries) during extraction validation. |
+| Archive entries | Symlinks, encrypted entries, and case-insensitive duplicate paths are forbidden. |
+| Ignored files | `openfic plugin pack` skips common build/VCS files automatically. See [Packaging constraints](/en/plugin-sdk/reference/cli#packaging-limits). |
+| Icon files | `.png`, `.jpg`, `.jpeg`, `.webp`, and `.svg`, up to `256 KiB` each. For SVG rules, see [Icon rules](/en/plugin-sdk/getting-started/project-structure#icon-rules). |
+
+Configure offline UI fixtures and packaging filters in an optional root `plugin.dev.json`. See [Project structure](/en/plugin-sdk/getting-started/project-structure#development-config-plugindevjson).
+
+## Top-level fields
+
+`plugin.json` rejects undefined fields.
+
+| Field | Type | Required | Rule / default | Description |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | `string` | Yes | `^[a-z][a-z0-9-]{0,63}$` | Unique plugin ID. The installed directory name must match it. |
+| `name` | `string` | Yes | Length `1–80` | Display name. |
+| `version` | `string` | Yes | `^\d+\.\d+\.\d+$` | Three-part semantic version. Updates must be greater than the installed version. |
+| `api_version` | `1` | Yes | Fixed at `1` | Manifest schema version. |
+| `format` | `"openfic"` | No | Default `"openfic"` | Package format identifier. |
+| `description` | `string` | No | Max `1000`, default `""` | Short summary. |
+| `author` | `string` | No | Max `100`, default `""` | Author name. |
+| `detail` | `string \| null` | No | Existing `.md` path in package | Overview document; cannot be an empty string. Defaults to case-insensitive `README.md` at the root. |
+| `homepage` | `string \| null` | No | Max `2048` | Homepage or repository URL. |
+| `icon` | `string \| null` | No | Max `1024` | Relative icon path. |
+| `entry` | `string \| null` | No | Relative `.py` path | Backend Python entry point exporting `register(host)`. |
+| `resources` | `string[]` | No | Max `50` items, default `[]` | Public files or directories. Case-insensitive duplicate root paths fail validation. |
+| `capabilities` | `string[]` | No | Default `[]` | Requested permissions. |
+| `network_hosts` | `string[]` | No | Max `50` items, default `[]` | Allowlisted hostnames for HTTP or OAuth requests. |
+| `views` | `View[]` | No | Max `60` items, default `[]` | Views or actions mounted into UI slots. |
+| `settings` | `Setting[]` | No | Max `100` items, default `[]` | User-editable settings. |
+
+<Warning>
+  Paths listed in `resources` must not include or expose `entry`, `plugin.json`, or `plugin.dev.json`. An Iframe view's `entry`, files read with `assets.read`, status bar `asset` icons, and image icons passed to `host.register_tool(..., icon=...)` must all live inside `resources`.
+</Warning>
+
+## Views and slots
+
+Every view object requires a plugin-unique `id` (`^[a-z][a-z0-9-]{0,63}$`) and `title` (length `1–80`). Other common fields:
+
+- `slot`: Mount location. Defaults to `"sidebar.extensions"`.
+- `renderer`: `"iframe"` or `"declarative"`. Defaults to `"iframe"`.
+- `height`: Initial height for embedded views, from `80` to `1600`. Defaults to `320`.
+- `placement`: `editor.toolbar` only. Accepts `"left-end"`, `"right-start"`, or `"right-end"` (default).
+- `showCloseButton`: `app.overlay` with `presentation` set to `"dialog"` or `"popover"` only. Shown by default; set to `false` to hide.
+- `render`, `action`, `status`: Registered command names. Cannot start with `sdk.`. The manifest regex accepts `[a-zA-Z]`, but `host.register_command` requires lowercase `^[a-z][a-z0-9_.-]{0,79}$`, so always use lowercase command names.
+
+| Slot | Renderer | `presentation` | `icon` | Entry and commands | Required capabilities |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `sidebar.extensions` | `iframe` / `declarative` | Not supported | Relative image path | Iframe needs `.html` `entry`; declarative needs `render`, optional `action` | `ui` for declarative |
+| `settings` | `iframe` / `declarative` | Not supported | Required: Lucide name or image path | Same as above; `title` cannot be blank | `ui` for declarative |
+| `app.overlay` | `iframe` / `declarative` | `dialog`, `popover`, or omitted | Optional Lucide name | Same as above | `ui`, `ui.overlay` |
+| `editor.toolbar` | `declarative` only | Required: `"action"` | Optional Lucide name | Required `action`; forbids `entry` and `render` | `ui` |
+| `statusbar` | Backend status command only | Required: `"none"` or `"action"` | Forbidden; return from `status` | Required `status`; forbids `entry` and `render`; `action` required when `presentation` is `"action"` | `ui` |
+| `editor.statusbar` | Backend status command only | Required: `"none"` or `"action"` | Forbidden; return from `status` | Required `status`; forbids `entry` and `render`; `action` required when `presentation` is `"action"` | `ui` |
+| `menu.selection` | `declarative` only | Required: `"action"` | Optional Lucide name | Required `action`, `selectionTriggers`, `selectionSources` | `ui`, `selection.read` |
+| `menu.chapter`, `menu.volume`, `menu.note`, `menu.note-category`, `menu.character`, `menu.world-info-entry` | `declarative` only | Required: `"action"` | Optional Lucide name | Required `action`; forbids `entry` and `render` | `ui` |
+
+<Info>
+  `statusbar` and `editor.statusbar` never mount an Iframe. When `presentation` is `"none"`, `renderer` can be omitted only because of its default value. See [UI slots](/en/plugin-sdk/ui/slots-and-overlays#selection-menu) for `selectionTriggers` and `selectionSources`.
+</Info>
+
+## Settings
+
+OpenFic renders a form for `settings` under **Settings** → **Plugins** and validates types and ranges on save and startup.
+
+| Field | Type | Required | Validation rule | Description |
+| :--- | :--- | :---: | :--- | :--- |
+| `key` | `string` | Yes | `^[a-z][a-zA-Z0-9_]{0,63}$` | Unique key read via `context.settings[key]`. |
+| `label` | `string` | Yes | Length `1–80` | Form field label. |
+| `type` | `enum` | Yes | See table below | Value type. |
+| `default` | `any` | Yes | Must match type and bounds | Default value. |
+| `options` | `{ value, label }[]` | Required for `select` | Unique `value`, length `1–256` each | Dropdown options. |
+| `minimum` / `maximum` | `integer \| null` | No | For `integer` and `number` | Numeric bounds. |
+| `secret` | `boolean` | No | Default `false` | Encrypts the value with Fernet and masks it in the UI. |
+| `required` | `boolean` | No | Default `false` | Non-`select` types cannot be empty or whitespace-only when saved. |
+| `description` | `string` | No | Default `""` | Helper text below the field. |
+
+Supported setting types:
+
+| `type` | Type check | Extra limit |
+| :--- | :--- | :--- |
+| `string` | `str` | Max `256,000` characters |
+| `boolean` | `bool` | — |
+| `integer` | `int` (booleans rejected) | Bounded by `minimum` / `maximum` |
+| `number` | `int` or `float` | Must be finite; bounded by `minimum` / `maximum` |
+| `json` | JSON-serializable value | Rejects `NaN`; max `256,000` UTF-8 bytes |
+| `select` | `str` | Must match one `value` in `options` |
+
+<Tip>
+  When `secret` is `true`, management APIs never return the plaintext value to the frontend. Instead, `configured_secrets` indicates whether a value is saved. Submitting an empty string `""` on save preserves the existing encrypted value.
+</Tip>
+
+Example:
+
+```json
+"settings": [
+  {
+    "key": "sync_mode",
+    "label": "Sync mode",
+    "type": "select",
+    "default": "manual",
+    "options": [
+      { "value": "manual", "label": "Manual sync" },
+      { "value": "auto", "label": "Automatic sync" }
+    ],
+    "description": "Controls when the plugin syncs external data."
+  },
+  {
+    "key": "api_token",
+    "label": "Access token",
+    "type": "string",
+    "default": "",
+    "secret": true,
+    "required": true,
+    "description": "Stored encrypted locally and never echoed back to the UI."
+  }
+]
+```
+
+## Capabilities
+
+Calling an API without its capability in `capabilities` raises `PermissionError`. Capabilities fall into two groups: business resources and platform/Agent permissions.
+
+### Business resource capabilities
+
+Each of the 26 resource types provides a `.read` and `.write` pair. Through the `BusinessAPI` gateway, `GET` requires `.read`, and `POST`, `PATCH`, `PUT`, and `DELETE` require `.write`.
+
+| Category | Resource prefixes |
+| :--- | :--- |
+| Writing | `projects`, `volumes`, `chapters`, `notes`, `revisions`, `summaries` |
+| Lore and memory | `characters`, `relationships`, `worldbooks`, `memories` |
+| Agent and models | `agents`, `skills`, `rules`, `prompts`, `sessions`, `tasks`, `models`, `providers`, `retrieval` |
+| System and tools | `settings`, `exports`, `imports`, `background`, `dashboard`, `audit`, `tunnels` |
+
+### Platform and Agent capabilities
+
+| Capability | Description | Related API or feature |
+| :--- | :--- | :--- |
+| `project.entities.read` | Read summaries of a project's chapters, volumes, characters, notes, and worldbooks | `context.data.project_entities()` |
+| `credentials.read` | Read decrypted API keys for non-OAuth model providers (backend only) | `context.providers.get_credential()` |
+| `storage` | Read/write plugin-scoped JSON key-value storage (`8 MiB` total) | `context.storage` / `OpenFic.storage` |
+| `secrets` | Read/write encrypted plugin-scoped storage; frontend can write, delete, and list keys only | `context.secrets` / `OpenFic.secrets` |
+| `files` | Read/write plugin file directory (`4 MiB` per file, `40 MiB` quota) | `context.files` / `OpenFic.files` |
+| `network` | Make HTTP requests or run OAuth 2.0 PKCE flows against `network_hosts` | `context.http` / `context.oauth` |
+| `events` | Emit custom events and receive non-editor host events | `context.emit()` / `OpenFic.events` |
+| `timers` | Register background intervals from `5s` to `86400s` | `host.register_interval()` |
+| `ui` | Render declarative views, status bars, toolbars, and item menus; read public assets and call general UI APIs | `ui.*`, `tabs.*`, `assets.read` |
+| `ui.overlay` | Declare `app.overlay` or open, close, and resize overlays (`ui.openOverlay`, `ui.closeOverlay`, and `ui.setOverlayBounds` also require `ui`) | `ui.openOverlay` / `ui.closeOverlay` |
+| `editor.read` | Read active chapter/note content and listen to editor events | `editor.read`, `editor.change` |
+| `editor.write` | Insert text, replace selection, overwrite content, focus, set selection, save, undo, and redo | `editor.insert` / `setContent` / `focus` / `setSelection` |
+| `selection.read` | Register `menu.selection`, read selections, and quote into Agent chat (`assistant.quote` also requires `ui`) | `selection.read`, `assistant.quote` |
+| `agent.tools` | Register custom Agent tools using [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/schema) | `host.register_tool()` |
+| `agent.hooks` | Register and preview lifecycle hooks | `host.register_hook()` / `hooks.preview` |
+| `agent.graph` | Register and switch custom workflow graphs (`workflow.select` also requires `projects.read`) | `host.register_graph()` / `workflow.select` |
+| `agent.models` | Instantiate and invoke configured language models | `context.models` / `OpenFic.models` |
+| `agent.invoke` | List and invoke built-in non-plugin tools, or control Agent sessions (`start` / `send` / `cancel` also require `sessions.write`) | `context.agent` / `OpenFic.agent` |
+
+### Network allowlist
+
+When declaring `network`, list allowed hostnames in `network_hosts`:
+
+- Use bare hostnames only, without `https://`, paths `/`, or ports `:` (for example, `"api.example.com"`). IPv6 literals such as `::1` do not pass manifest validation.
+- HTTPS is required. Only `127.0.0.1` and `localhost` may use HTTP for local development.
+- URLs cannot embed usernames or passwords. For timeouts, redirects, and OAuth limits, see [HTTP and OAuth](/en/plugin-sdk/data-and-services/http-and-oauth).
+
+## Common validation errors
+
+| Error message | Cause | Fix |
+| :--- | :--- | :--- |
+| `Unknown capabilities: ...` | Misspelled or nonexistent capability name | Match the names in the capability tables above. |
+| `Declarative views require ui capability` | Declared a declarative view, status bar, or overlay without `ui` | Add `"ui"` to `capabilities`. |
+| `Application overlays require ui.overlay capability` | Declared an `app.overlay` view without `ui.overlay` | Declare both `"ui"` and `"ui.overlay"`. |
+| `Selection menus require selection.read capability` | Declared `menu.selection` without `selection.read` | Add `"selection.read"` to `capabilities`. |
+| `Public resources cannot expose the plugin entry or manifests` | `resources` includes the root, `entry`, or manifest files | Move static frontend files into a dedicated subdirectory and list only that directory in `resources`. |
+| `Network hosts must be hostnames without scheme or port` | `network_hosts` includes a scheme, path, or port | Keep only the bare hostname. |
+| `Network host not declared: <host>` | Request host is missing from the allowlist | Add the hostname to `network_hosts`, then reload or update the plugin. |
+| `Plugin directory identity mismatch` | Directory name differs from manifest `id` | Make both identical. |
+| `Update version must be newer than installed version` | Update package version is not higher than the installed version | Bump `version`, repack, and upload again. |
