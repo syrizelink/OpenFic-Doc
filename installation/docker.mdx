@@ -1,11 +1,10 @@
 ---
 title: "使用 Docker"
 icon: "docker"
-sidebarTitle: "使用 Docker"
 ---
 
 <Note>
-  在开始之前，请确保你的系统上已经安装了 [Docker](https://docs.docker.com/get-started/get-docker/)
+  开始前，请确保系统已安装 [Docker](https://docs.docker.com/get-started/get-docker/)。
 </Note>
 
 ## 快速开始
@@ -23,22 +22,22 @@ sidebarTitle: "使用 Docker"
   <Step title="启动容器">
     ```bash
     docker run -d -p 8000:8000 -v "openfic:/data" \
-    	--name openfic --restart unless-stopped \
-    	ghcr.io/syrizelink/openfic:latest
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest
     ```
 
     | 参数 | 用途 |
     | :-- | :-- |
     | `-d` | 在后台运行容器。 |
-    | `-p 8000:8000` | 将**主机**的`8000`端口映射到**容器**的`8000`端口。 |
-    | `-v "openfic:/data"` | 持久化存储，将名为`openfic`的 Docker 数据卷挂载到容器的`/data`，以防止重启后丢失数据 |
-    | `--name openfic` | 为容器命名 |
-    | `--restart unless-stopped` | Docker 服务重启后自动启动 OpenFic，除非你手动停止了容器。 |
+    | `-p 8000:8000` | 将主机的 `8000` 端口映射到容器的 `8000` 端口。 |
+    | `-v "openfic:/data"` | 将名为 `openfic` 的 Docker 数据卷挂载到容器的 `/data`，避免重启后丢失数据。 |
+    | `--name openfic` | 为容器命名。 |
+    | `--restart unless-stopped` | Docker 服务重启后自动启动 OpenFic，除非手动停止容器。 |
   </Step>
   <Step title="打开 OpenFic">
-    容器启动后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
+    容器启动后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
 
-    如你在云服务器上运行，请将`localhost`替换为服务器的公网IP，并在防火墙放行`8000`端口。
+    如果在云服务器上运行，请将 `localhost` 替换为服务器公网 IP，并在防火墙放行 `8000` 端口。
   </Step>
 </Steps>
 
@@ -46,7 +45,7 @@ sidebarTitle: "使用 Docker"
 
 <Steps>
   <Step title="编写配置文件">
-    以下是使用 Docker Compose 的示例配置文件`docker-compose.yml`：
+    以下是 `docker-compose.yml` 示例：
 
     ```yaml
     services:
@@ -57,12 +56,12 @@ sidebarTitle: "使用 Docker"
         volumes:
           - openfic:/data
         restart: unless-stopped
-    
+
     volumes:
       openfic:
     ```
 
-    也可以从 [Github](https://github.com/syrizelink/OpenFic/blob/main/docker-compose.yml) 下载示例的配置文件。
+    也可以从 [GitHub](https://github.com/syrizelink/OpenFic/blob/main/docker-compose.yml) 下载示例配置文件。
   </Step>
   <Step title="启动服务">
     ```shellscript
@@ -70,7 +69,7 @@ sidebarTitle: "使用 Docker"
     ```
   </Step>
   <Step title="打开 OpenFic">
-    容器启动后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
+    容器启动后，在浏览器中打开 [http://localhost:8000](http://localhost:8000)。
   </Step>
 </Steps>
 
@@ -78,98 +77,110 @@ sidebarTitle: "使用 Docker"
 
 ### 自定义端口
 
-如果主机的`8000`端口已经被占用，或你希望使用其它端口，可以只修改端口映射。例如，下面的命令会通过主机的`8080`端口访问 OpenFic：
+如果主机的 `8000` 端口已被占用，或希望使用其他端口，只需修改端口映射。例如改为通过主机 `8080` 端口访问：
 
 ```bash
 docker run -d -p 8080:8000 -v "openfic:/data" \
-	--name openfic --restart unless-stopped \
-	ghcr.io/syrizelink/openfic:latest
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
 ```
 
-然后打开 [http://localhost:8080](http://localhost:8080)。
+然后打开 [http://localhost:8080](http://localhost:8080)。
 
 ### 保存数据至本地目录
 
-默认命令使用 Docker named volume 进行数据持久化，你也可以将主机目录挂载到`/data`：
+默认命令使用 Docker Named Volume 持久化数据，也可以将主机目录直接挂载到 `/data`：
 
 ```bash
 docker run -d -p 8000:8000 -v "/absolute/path/to/openfic-data:/data" \
-	--name openfic --restart unless-stopped \
-	ghcr.io/syrizelink/openfic:latest
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
 ```
 
-将`/absolute/path/to/openfic-data`替换为主机上的实际目录，请确保 Docker 对该目录具有读写权限。
+将 `/absolute/path/to/openfic-data` 替换为主机上的实际目录，并确保 Docker 对该目录具有读写权限。
 
 ### 固定版本
 
-OpenFic 遵循 [Semantic Versioning](https://semver.org/) 的版本号发布规范，你可以使用如`:X.Y.Z`的版本标签拉取特定版本的镜像，在 [Package Versions](https://github.com/syrizelink/OpenFic/pkgs/container/openfic/versions) 可以查询到所有可用的版本号。
+OpenFic 的版本号制定遵循 [Semantic Versioning](https://semver.org/) 规范，可以使用 `:X.Y.Z` 标签拉取指定版本。所有可用版本可在 [Package Versions](https://github.com/syrizelink/OpenFic/pkgs/container/openfic/versions) 查询：
 
 ```bash
 docker run -d -p 8000:8000 -v "openfic:/data" \
-	--name openfic --restart unless-stopped \
-	ghcr.io/syrizelink/openfic:X.Y.Z
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:X.Y.Z
 ```
 
-将`:X.Y.Z`替换为你需要固定的版本号，这会将容器锁定在选定的版本，并且永远不会更改。
+将 `:X.Y.Z` 替换为需要固定的版本号后，容器将不会随 `latest` 变动。
+
+### 启用访问密码
+
+在公网服务器或局域网共享部署时，务必设置 `OPENFIC_AUTH_PASSWORD` 开启登录保护：
+
+```bash
+docker run -d -p 8000:8000 -v "openfic:/data" \
+  -e OPENFIC_AUTH_PASSWORD="your-strong-password" \
+  --name openfic --restart unless-stopped \
+  ghcr.io/syrizelink/openfic:latest
+```
+
+若通过 Nginx 或 Caddy 等反向代理对外提供 HTTPS 访问，请确认已开启 WebSocket 转发，否则实时协作与 Agent 对话状态可能无法正常推送。
+
+更多远程访问方案见 [远程访问](/operations/remote-access)。
 
 ## 更新
 
 ### 自动更新
 
-要使用自动更新，请确保容器使用的镜像标签是`latest`而非固定版本。
+使用自动更新前，请确保容器镜像标签为 `latest` 而非固定版本。
 
-你可以使用 [Watchtower](https://github.com/nicholas-fedor/watchtower) 自动处理更新过程：
+可以通过 [Watchtower](https://github.com/nicholas-fedor/watchtower) 执行一次更新：
 
 ```shellscript
 docker run --rm \
-	-v /var/run/docker.sock:/var/run/docker.sock \
-	nickfedor/watchtower --run-once openfic
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  nickfedor/watchtower --run-once openfic
 ```
 
-如果你使用了自定义名称，请将`openfic`替换为实际使用的容器名。
+如果使用了自定义容器名，请将 `openfic` 替换为实际名称。
 
-如果需要启用定时检查并自动更新，请启动一个保持运行的 Watchtower 容器：
+如需定时检查并自动更新，可以启动一个常驻 Watchtower 容器：
 
 ```shellscript
 docker run -d \
-	  --name openfic-watchtower --restart unless-stopped \
-	  -v /var/run/docker.sock:/var/run/docker.sock \
-	  nickfedor/watchtower --interval 86400 openfic
+  --name openfic-watchtower --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  nickfedor/watchtower --interval 86400 openfic
 ```
 
-该容器会每隔 86400s(24h) 检查一次更新。
+该容器会每隔 `86400` 秒（24 小时）检查一次更新。
 
-如果需要定点更新，可以将命令中的`--interval 86400`改为使用 Cron 表达式：
+如需按时间点更新，可将 `--interval 86400` 替换为 **6 位 Cron 表达式**（秒 分 时 日 月 周）：
 
-例如，可以使用`--schedule "0 3 * * *"` 指定在每天凌晨 3:00 检查并处理自动更新
-
-如果想在更新后自动删除旧镜像以节省空间，可以加上`--cleanup`参数：
-
-例如：`--schedule "0 4 * * *" --cleanup`
+- `--schedule "0 0 3 * * *"`：每天凌晨 3:00 检查并自动更新。
+- `--schedule "0 0 4 * * *" --cleanup`：每天凌晨 4:00 检查并更新，同时清理旧镜像。
 
 ### 手动更新
 
-<Steps>
-  <Step title="停止并删除当前容器">
+<Tabs>
+  <Tab title="Docker">
     ```shellscript
     docker rm -f openfic
-    ```
-  </Step>
-  <Step title="拉取最新版本">
-    ```shellscript
     docker pull ghcr.io/syrizelink/openfic:latest
-    ```
-  </Step>
-  <Step title="重启容器">
-    ```shellscript
     docker run -d -p 8000:8000 -v "openfic:/data" \
-    	--name openfic --restart unless-stopped \
-    	ghcr.io/syrizelink/openfic:latest
+      --name openfic --restart unless-stopped \
+      ghcr.io/syrizelink/openfic:latest
     ```
 
-    如果你使用了自定义端口或本地目录，请在重新创建容器时保留对应的`-p`和`-v`参数。
-  </Step>
-</Steps>
+    如果使用了自定义端口、环境变量或本地目录，重新创建容器时请保留对应的 `-p`、`-e` 和 `-v` 参数。
+  </Tab>
+  <Tab title="Docker Compose">
+    在 `docker-compose.yml` 所在目录执行：
+
+    ```shellscript
+    docker compose pull
+    docker compose up -d
+    ```
+  </Tab>
+</Tabs>
 
 ## 卸载
 
@@ -190,7 +201,7 @@ docker run -d \
     ```
 
     <Warning>
-      这会永久删除该数据卷中的项目、数据库和配置，除非你确定不再需要，否则在删除前请先完成备份。
+      这会永久删除该数据卷中的项目、数据库和配置。删除前请先确认已完成备份。
     </Warning>
   </Step>
 </Steps>

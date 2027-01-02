@@ -18,35 +18,73 @@
         "icon": "book-open",
         "groups": [
           {
-            "group": "概览",
-            "pages": [
-              "index"
-            ]
-          },
-          {
-            "group": "安装",
+            "group": "快速开始",
             "expanded": true,
             "pages": [
-              "installation/docker",
-              "installation/python",
-              "installation/desktop",
-              "postgre-sql"
-            ]
-          },
-          {
-            "group": "快速入门",
-            "expanded": true,
-            "pages": [
+              "index",
+              {
+                "group": "安装",
+                "expanded": true,
+                "pages": [
+                  "installation/desktop",
+                  "installation/docker",
+                  "installation/python"
+                ]
+              },
               "getting_started/provider",
               "getting_started/model",
-              "getting_started/first_step"
+              "getting_started/first_step",
+              "getting_started/core-concepts"
             ]
           },
           {
-            "group": "功能",
+            "group": "基础使用",
+            "expanded": true,
             "pages": [
+              "usage/projects",
+              "usage/chapters-and-notes",
+              "usage/editor",
+              "usage/conversation",
+              "usage/changes-and-rollback"
+            ]
+          },
+          {
+            "group": "设定与记忆",
+            "expanded": true,
+            "pages": [
+              "context/characters",
+              "context/world-info",
+              "context/memory"
+            ]
+          },
+          {
+            "group": "定制与扩展",
+            "expanded": true,
+            "pages": [
+              "customization/rules-and-prompts",
               "feature/skill",
-              "feature/agent"
+              "feature/agent",
+              "customization/prompt-templates",
+              "extensions/web-search",
+              "extensions/speech",
+              "extensions/plugins"
+            ]
+          },
+          {
+            "group": "统计与偏好",
+            "expanded": true,
+            "pages": [
+              "preferences/dashboard",
+              "preferences/appearance"
+            ]
+          },
+          {
+            "group": "进阶部署与排错",
+            "expanded": true,
+            "pages": [
+              "operations/remote-access",
+              "postgre-sql",
+              "operations/troubleshooting"
             ]
           }
         ]
